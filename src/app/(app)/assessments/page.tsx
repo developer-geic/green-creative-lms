@@ -22,6 +22,9 @@ import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ProgressAssessTabs } from "@/components/ProgressAssessTabs";
 import { SelectField } from "@/components/SelectField";
+import { StudentProgressChart } from "@/components/StudentProgressChart";
+import { TestLink } from "@/components/TestLink";
+import { usePermissions } from "@/hooks/usePermissions";
 import { lmsApi } from "@/lib/api";
 import { buildQuery } from "@/lib/utils";
 import type {
@@ -52,6 +55,7 @@ type FormState = {
   writing: string;
   general_comment: string;
   teacher_suggestion: string;
+  test_link: string;
 };
 
 const emptyForm = (period: AssessmentPeriod = "mid"): FormState => ({
@@ -62,6 +66,7 @@ const emptyForm = (period: AssessmentPeriod = "mid"): FormState => ({
   writing: "",
   general_comment: "",
   teacher_suggestion: "",
+  test_link: "",
 });
 
 function numOrNull(v: string): number | null {
@@ -110,6 +115,7 @@ function AssessmentsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const now = new Date();
+  const { can } = usePermissions();
 
   const [classes, setClasses] = useState<Array<{ id: number; code: string }>>([]);
   const [students, setStudents] = useState<
@@ -182,11 +188,17 @@ function AssessmentsContent() {
       writing: existing?.writing != null ? String(existing.writing) : "",
       general_comment: existing?.general_comment || "",
       teacher_suggestion: existing?.teacher_suggestion || "",
+      test_link: existing?.test_link || "",
     });
     setModalOpen(true);
   }
 
   async function save() {
+    const testLink = form.test_link.trim();
+    if (testLink && !/^https?:\/\//i.test(testLink)) {
+      toast.error("Link nộp bài test phải bắt đầu bằng http:// hoặc https://");
+      return;
+    }
     setSaving(true);
     try {
       await lmsApi.saveAssessment({
@@ -201,6 +213,7 @@ function AssessmentsContent() {
         writing: numOrNull(form.writing),
         general_comment: form.general_comment.trim() || null,
         teacher_suggestion: form.teacher_suggestion.trim() || null,
+        test_link: testLink || null,
       });
       toast.success("Đã lưu đánh giá");
       setModalOpen(false);
@@ -385,6 +398,10 @@ function AssessmentsContent() {
             </div>
           ) : null}
 
+          {can("students.view") ? (
+            <StudentProgressChart studentId={String(data.student.id)} refreshKey={data} />
+          ) : null}
+
           <div className="card">
             <h2 className="mb-4 text-base font-semibold text-foreground">
               Lịch sử đánh giá
@@ -411,6 +428,7 @@ function AssessmentsContent() {
                     {a.general_comment ? (
                       <p className="mt-2 text-sm text-foreground/90">{a.general_comment}</p>
                     ) : null}
+                    <TestLink href={a.test_link} className="mt-2" />
                   </li>
                 ))}
               </ul>
@@ -528,6 +546,19 @@ function AssessmentsContent() {
                         ...prev,
                         teacher_suggestion: e.target.value,
                       }))
+                    }
+                  />
+                </label>
+                <label className="mt-3 block text-sm">
+                  <span className="mb-1 block text-on-surface-variant">Link nộp bài test</span>
+                  <input
+                    type="url"
+                    className="input w-full"
+                    maxLength={2048}
+                    placeholder="https://…"
+                    value={form.test_link}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, test_link: e.target.value }))
                     }
                   />
                 </label>
@@ -713,6 +744,7 @@ function PeriodCard({
           <b>Đề xuất của GV:</b> {record.teacher_suggestion}
         </p>
       ) : null}
+      <TestLink href={record.test_link} className="mt-2" />
     </div>
   );
 }

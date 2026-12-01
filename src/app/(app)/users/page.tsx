@@ -9,7 +9,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { lmsApi } from "@/lib/api";
 import {
-  roleLabel,
+  userRoleLabel,
   userStatusLabel,
   userStatusPillClass,
 } from "./[id]/user-detail-fields";
@@ -19,6 +19,7 @@ type UserRow = {
   name?: string;
   email: string;
   role: string;
+  role_detail?: { name: string } | null;
   status: string;
   avatar?: string | null;
 };
@@ -203,7 +204,7 @@ export default function UsersPage() {
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <span className="pill pill-good">{roleLabel(u.role)}</span>
+                    <span className="pill pill-good">{userRoleLabel(u.role, u.role_detail)}</span>
                   </td>
                   <td className="px-4 py-3">
                     <span className={userStatusPillClass(u.status)}>

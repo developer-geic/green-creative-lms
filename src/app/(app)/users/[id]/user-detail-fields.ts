@@ -57,6 +57,15 @@ export function roleLabel(role?: string | null): string {
   return ROLE_LABELS[role] || role;
 }
 
+/** Admins are shown as such; everyone else by their assigned LMS role. */
+export function userRoleLabel(
+  role?: string | null,
+  roleDetail?: { name: string } | null,
+): string {
+  if (role !== "admin" && roleDetail?.name) return roleDetail.name;
+  return roleLabel(role);
+}
+
 export function userStatusLabel(status?: string | null): string {
   if (!status) return "—";
   return USER_STATUS_LABELS[status] || status;

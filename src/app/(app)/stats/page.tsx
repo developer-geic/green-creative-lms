@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { StatsFilters } from "@/components/stats/StatsFilters";
+import { usePermissions } from "@/hooks/usePermissions";
 import { lmsApi } from "@/lib/api";
 import { buildQuery, cn } from "@/lib/utils";
 import type { LmsUser, StatsByTeacher, StatsPayload } from "@/types/lms";
@@ -156,6 +157,7 @@ function StatsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [, startTransition] = useTransition();
+  const { isAdmin } = usePermissions();
 
   const yearNow = useMemo(() => new Date().getFullYear(), []);
   const yearOptions = useMemo(() => [yearNow - 1, yearNow, yearNow + 1], [yearNow]);
@@ -195,24 +197,20 @@ function StatsContent() {
   );
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const [usersRes] = await Promise.all([
-          lmsApi.users("?limit=100"),
-          fetchStats(teacherIds, years, months),
-        ]);
-        if (cancelled) return;
-        const list = (usersRes.data || []) as LmsUser[];
-        setTeachers(list.filter((u) => u.role === "teacher"));
-      } catch {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    void fetchStats(teacherIds, years, months);
   }, []);
+
+  // The teacher list is admin-only: asking for it as anyone else ends on /forbidden.
+  useEffect(() => {
+    if (!isAdmin) return;
+    lmsApi
+      .users("?limit=100")
+      .then((res) => {
+        const list = (res.data || []) as LmsUser[];
+        setTeachers(list.filter((u) => u.role === "teacher"));
+      })
+      .catch(() => setTeachers([]));
+  }, [isAdmin]);
 
   function onToggleTeacher(id: string) {
     setTeacherIds((prev) => toggleValue(prev, id));
@@ -248,12 +246,16 @@ function StatsContent() {
         <div>
           <h1 className="text-2xl font-bold text-primary-dark">Thống kê</h1>
           <p className="text-sm text-on-surface-variant">
-            Báo cáo lớp và học viên theo giáo viên. Chọn năm/tháng để xem buổi điểm danh.
+            {isAdmin
+              ? "Báo cáo lớp và học viên theo giáo viên."
+              : "Báo cáo các lớp bạn phụ trách."}{" "}
+            Chọn năm/tháng để xem buổi điểm danh.
           </p>
         </div>
       </div>
 
       <StatsFilters
+        showTeachers={isAdmin}
         teachers={teachers}
         teacherIds={teacherIds}
         years={years}

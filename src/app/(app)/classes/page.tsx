@@ -21,6 +21,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SearchField } from "@/components/SearchField";
 import { SelectField } from "@/components/SelectField";
 import { TimeRangeField } from "@/components/TimeRangeField";
+import { formatClassDays, isDaysOnlyText } from "@/lib/class-days";
 import { useCatalog } from "@/hooks/useCatalog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { lmsApi } from "@/lib/api";
@@ -40,17 +41,6 @@ const STATUS_OPTIONS = [
 ];
 
 type TeacherAssignment = { lms_user_id: number; role: "teacher" | "ta" };
-
-const DAY_LABELS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"] as const;
-
-function formatClassDays(days?: number[] | null): string {
-  if (!Array.isArray(days) || !days.length) return "";
-  const labels = [...new Set(days)]
-    .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
-    .sort((a, b) => a - b)
-    .map((d) => DAY_LABELS[d]);
-  return labels.join(" - ");
-}
 
 function formatClassDate(value?: string | null): string {
   if (!value) return "—";
@@ -117,31 +107,25 @@ function programBadgeLabel(program?: string | null, code?: string | null): strin
   return stripped || name;
 }
 
-function ProgramCourseCell({
-  course,
+function ProgramBadge({
   program,
   programColor,
   programCode,
 }: {
-  course?: string | null;
   program?: string | null;
   programColor?: string | null;
   programCode?: string | null;
 }) {
   const badge = programBadgeLabel(program, programCode);
+  if (!badge) return <span className="text-xs text-on-surface-variant">—</span>;
   return (
-    <div className="flex flex-col items-center gap-1 text-center">
-      <span className="text-sm font-bold text-foreground">{course?.trim() || "—"}</span>
-      {badge ? (
-        <span
-          className="inline-flex max-w-full items-center truncate rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-          style={pastelChipStyle(programColor)}
-          title={program || badge}
-        >
-          {badge}
-        </span>
-      ) : null}
-    </div>
+    <span
+      className="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+      style={pastelChipStyle(programColor)}
+      title={program || badge}
+    >
+      {badge}
+    </span>
   );
 }
 
@@ -746,11 +730,12 @@ function ClassesContent() {
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-border bg-surface-low text-xs font-semibold text-on-surface-variant">
-                <th className="whitespace-nowrap px-4 py-3">Mã Lớp</th>
-                <th className="whitespace-nowrap px-4 py-3">Chương trình / Khóa học</th>
+                <th className="whitespace-nowrap px-4 py-3">Khóa học</th>
+                <th className="whitespace-nowrap px-4 py-3">Mã lớp</th>
+                <th className="whitespace-nowrap px-4 py-3">Chương trình</th>
                 <th className="whitespace-nowrap px-4 py-3">Lịch học</th>
-                <th className="whitespace-nowrap px-1 py-2">Ngày khai giảng</th>
-                <th className="whitespace-nowrap px-1 py-2">Ngày kết thúc</th>
+                <th className="whitespace-nowrap px-4 py-3">Thời gian</th>
+                <th className="whitespace-nowrap px-4 py-3">Khai giảng / Kết thúc</th>
                 <th className="whitespace-nowrap px-4 py-2">Phòng</th>
                 <th className="whitespace-nowrap px-4 py-3">Giáo viên</th>
                 <th className="whitespace-nowrap px-4 py-3 w-44">Sĩ số</th>
@@ -768,7 +753,7 @@ function ClassesContent() {
                 const scheduleText = (c.schedule || "").trim();
                 const schedulePrimary = daysLabel || scheduleText || "—";
                 const showScheduleNote =
-                  !!daysLabel && !!scheduleText && scheduleText !== daysLabel;
+                  !!daysLabel && !!scheduleText && !isDaysOnlyText(scheduleText);
                 const actionItems: ActionMenuEntry[] = [];
                 if (!c.is_locked) {
                   actionItems.push({
@@ -842,20 +827,24 @@ function ClassesContent() {
                       c.status === "ended" && "opacity-75",
                     )}
                   >
-                    <td className="px-4 py-3.5 font-semibold">
-                      <span className="inline-flex items-center gap-1.5 rounded-md bg-primary-soft px-2.5 py-1 font-mono text-[11px] font-semibold text-primary-dark">
-                        {c.code}
-                      </span>
-                    </td>
                     <td className="px-4 py-3.5">
-                      <ProgramCourseCell
-                        course={c.course}
+                      <ProgramBadge
                         program={c.program}
                         programColor={c.program_color}
                         programCode={c.program_code}
                       />
                     </td>
-                    <td className="px-4 py-3.5">
+                    <td className="px-4 py-3.5 font-semibold">
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-primary-soft px-2.5 py-1 font-mono text-[11px] font-semibold text-primary-dark">
+                        {c.code}
+                      </span>
+                    </td>
+                    <td className="min-w-[10rem] px-4 py-3.5">
+                      <span className="text-sm font-bold text-foreground">
+                        {c.course?.trim() || "—"}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3.5">
                       <div className="flex flex-col">
                         <span className="font-medium">{schedulePrimary}</span>
                         {showScheduleNote ? (
@@ -863,14 +852,14 @@ function ClassesContent() {
                             {scheduleText}
                           </span>
                         ) : null}
-                        <span className="text-[11px] text-on-surface-variant">{c.time || ""}</span>
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-1.5 text-xs">
-                      {formatClassDate(c.start_date)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-1.5 text-xs">
-                      {formatClassDate(c.end_date)}
+                    <td className="whitespace-nowrap px-4 py-3.5 text-xs">{c.time || "—"}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-xs">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-medium">{formatClassDate(c.start_date)}</span>
+                        <span className="text-on-surface-variant">{formatClassDate(c.end_date)}</span>
+                      </div>
                     </td>
                     <td className="px-4 py-3.5">
                       <span className="rounded bg-surface-low px-2 py-1 font-mono text-xs">
@@ -893,8 +882,8 @@ function ClassesContent() {
                       </div>
                     </td>
                     <td className="px-4 py-3.5">
-                      <div className="flex flex-col gap-1">
-                        <div className="flex items-center justify-between text-xs font-semibold">
+                      <div className="flex min-w-[7rem] flex-col gap-1">
+                        <div className="flex items-center justify-between gap-2 whitespace-nowrap text-xs font-semibold">
                           <span>
                             {c.active_student_count}/{max} HV
                           </span>
@@ -913,7 +902,7 @@ function ClassesContent() {
                         ) : null}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-center">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-center">
                       <StatusPill status={c.status} />
                     </td>
                     <td className="px-4 py-3.5 pr-6 text-right">

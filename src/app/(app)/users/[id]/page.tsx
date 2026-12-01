@@ -28,7 +28,7 @@ import {
   parsePayloadDiff,
   requestStatusLabel,
   requestStatusPillClass,
-  roleLabel,
+  userRoleLabel,
   userStatusLabel,
   userStatusPillClass,
 } from "./user-detail-fields";
@@ -256,7 +256,7 @@ export default function UserDetailPage() {
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl font-bold text-foreground">{displayName}</h2>
-              <span className="pill pill-good">{roleLabel(user?.role)}</span>
+              <span className="pill pill-good">{userRoleLabel(user?.role, user?.role_detail)}</span>
               <span className={userStatusPillClass(user?.status)}>
                 {userStatusLabel(user?.status)}
               </span>

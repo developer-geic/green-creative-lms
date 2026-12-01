@@ -77,7 +77,7 @@ Chỉ có `view` → vào được màn nhưng **không** thấy nút Thêm/Sử
 | Lớp học | `classes.view`, `classes.viewall`, `classes.create`, `classes.update`, `classes.delete` |
 | Danh mục | `catalogs.view` + `programs.*`, `courses.*`, `student_statuses.*`, `absorption_levels.*` |
 | Người dùng | `users.view` / `create` / `update` / `delete` |
-| Thống kê | `stats.view` |
+| Thống kê | `stats.view` (không phải Admin: chỉ lớp mình được gán) |
 | Import Excel | `import.view`, `import.create` |
 | Thông báo | `announcements.view` / `create` / `update` / `delete` |
 | Hồ sơ | `profile.view`, `profile.update` |
@@ -238,12 +238,14 @@ Trên màn hình nhỏ (dưới 768px), menu nằm trong **ngăn kéo (drawer)**
 
 ### Tiến độ học
 *(Cần `progress.view`; ghi cần `progress.update`)*
-- Theo buổi: bài tập (`done` / `missing`), mức tiếp thu từ danh mục.
+- Theo buổi: bài tập (`done` / `missing`), mức tiếp thu từ danh mục (mặc định 25% · 50% · 75% · 100%; dữ liệu cũ: Tốt = 100%, Khá = 75%, Cần tập trung = 50%).
 
 ### Đánh giá (mid / final)
 *(Cần `assessments.view`; lưu / xóa theo `create`/`update`/`delete`)*
 - Theo lớp + học viên + tháng/năm + kỳ (`mid` / `final`).
 - 4 kỹ năng + nhận xét.
+- **Link nộp bài test** (tuỳ chọn, theo từng kỳ): dán link `http(s)://…`; link hiện ở thẻ đánh giá, lịch sử và Tra cứu học viên.
+- **Tiến bộ qua các năm** (cần thêm `students.view`): so sánh điểm trung bình theo năm dương lịch, gồm mọi lớp học viên đã học.
 
 ### Thông báo
 *(Cần `announcements.view`; viết cần `announcements.create`)*
@@ -273,13 +275,14 @@ Admin **bypass** mọi check quyền (không phụ thuộc tick trên role).
 1. Duyệt **pending** → gán role hệ thống (`admin` / `teacher`) và **vai trò LMS** (matrix quyền).
 2. Tạo user; **vô hiệu hóa** (`disabled`) hoặc **kích hoạt lại** (`approved`) từ danh sách / chi tiết — thu hồi phiên ngay.
 3. **Reset mật khẩu**: xóa mật khẩu hiện tại, thu hồi phiên ngay. Lần đăng nhập sau, user đặt mật khẩu mới. Không reset chính mình (đổi mật khẩu ở hồ sơ cá nhân).
-4. **Xóa** (xóa mềm) từ trang chi tiết — thu hồi phiên ngay; email có thể dùng lại sau.
+4. Nhân sự nghỉ việc: dùng **Vô hiệu** để giữ lịch sử. **Xóa tài khoản** (trang chi tiết) là xóa vĩnh viễn, kèm thông báo đã đăng, phân công lớp và hồ sơ.
 5. Click tên / Chi tiết → hồ sơ; gắn role LMS (teacher).
 6. Duyệt yêu cầu đổi hồ sơ GV (từ lần sửa thứ 2).
 
 > Không vô hiệu hóa / xóa **chính mình** hoặc **admin cuối cùng**.
 
 ### Thống kê / Import
+- Người không phải Admin có `stats.view` cũng vào được **Thống kê**, chỉ thấy lớp mình phụ trách (giáo viên hoặc trợ giảng).
 - Thống kê: lọc GV, năm, tháng; KPI lớp / HV. Chọn giáo viên → xem ngay thống kê từng lớp của GV đó.
 - Import workbook sheet prototype (`01_CLASS` …) khi đưa dữ liệu cũ vào LMS.
 
@@ -300,7 +303,8 @@ Admin **bypass** mọi check quyền (không phụ thuộc tick trên role).
 | Danh mục | ❌ | ✅ | ✅ |
 | Thông báo (xem) | ✅ | ✅ | ✅ |
 | Viết thông báo | Theo `announcements.create` | Theo quyền | ✅ |
-| Quyền & Vai trò / Users / Stats / Import | ❌ | ❌ | ✅ |
+| Thống kê | Theo `stats.view` (lớp mình) | Theo `stats.view` (lớp mình) | ✅ |
+| Quyền & Vai trò / Users / Import | ❌ | ❌ | ✅ |
 
 ---
 

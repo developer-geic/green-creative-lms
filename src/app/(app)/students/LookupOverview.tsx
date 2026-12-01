@@ -12,6 +12,7 @@ import {
   Tooltip,
 } from "recharts";
 import { Pencil, UserRound } from "lucide-react";
+import { TestLink } from "@/components/TestLink";
 import { SelectField } from "@/components/SelectField";
 import { avatarSrc } from "@/lib/avatar";
 import type {
@@ -372,6 +373,7 @@ function AssessmentBlock({ item }: { item: StudentAssessmentItem }) {
           <b>Đề xuất GV:</b> {item.teacher_suggestion}
         </p>
       ) : null}
+      <TestLink href={item.test_link} className="mt-2" />
     </div>
   );
 }

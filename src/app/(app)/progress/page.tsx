@@ -415,7 +415,7 @@ function ProgressContent() {
             <span className="inline-flex items-center gap-1 rounded bg-[#fef2f2] px-2.5 py-1 text-[#991b1b]">
               Chưa HT
             </span>
-            {absorptionLevels.slice(0, 3).map((l) => (
+            {absorptionLevels.map((l) => (
               <span
                 key={l.id}
                 className="inline-flex items-center gap-1 rounded bg-surface-high px-2.5 py-1 text-on-surface-variant"

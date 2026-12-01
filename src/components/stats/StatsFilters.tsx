@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import type { LmsUser } from "@/types/lms";
 
 type StatsFiltersProps = {
+  showTeachers: boolean;
   teachers: LmsUser[];
   teacherIds: string[];
   years: string[];
@@ -49,6 +50,7 @@ function Chip({
 }
 
 export function StatsFilters({
+  showTeachers,
   teachers,
   teacherIds,
   years,
@@ -85,7 +87,7 @@ export function StatsFilters({
         <div>
           <h2 className="text-sm font-bold text-foreground">Bộ lọc</h2>
           <p className="text-xs text-on-surface-variant">
-            Lọc theo giáo viên, năm và tháng. Để trống = tất cả.
+            {showTeachers ? "Lọc theo giáo viên, năm và tháng." : "Lọc theo năm và tháng."} Để trống = tất cả.
           </p>
         </div>
         <div className="flex items-center gap-1.5">
@@ -111,35 +113,37 @@ export function StatsFilters({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-12">
-        <div className="space-y-2 lg:col-span-5">
-          <div className="text-xs font-semibold text-on-surface-variant">Giáo viên</div>
-          <SearchField
-            placeholder="Tìm giáo viên..."
-            value={teacherQuery}
-            onChange={(e) => setTeacherQuery(e.target.value)}
-            className="w-full"
-            wrapperClassName="w-full"
-          />
-          <div className="max-h-36 overflow-y-auto rounded-lg bg-surface-low p-1.5">
-            {filteredTeachers.length === 0 ? (
-              <p className="px-2 py-3 text-xs text-on-surface-variant">Không tìm thấy giáo viên.</p>
-            ) : (
-              <div className="flex flex-wrap gap-1">
-                {filteredTeachers.map((t) => {
-                  const id = String(t.id);
-                  const selected = teacherIds.includes(id);
-                  return (
-                    <Chip key={t.id} selected={selected} onClick={() => onToggleTeacher(id)}>
-                      {t.name || t.email}
-                    </Chip>
-                  );
-                })}
-              </div>
-            )}
+        {showTeachers ? (
+          <div className="space-y-2 lg:col-span-5">
+            <div className="text-xs font-semibold text-on-surface-variant">Giáo viên</div>
+            <SearchField
+              placeholder="Tìm giáo viên..."
+              value={teacherQuery}
+              onChange={(e) => setTeacherQuery(e.target.value)}
+              className="w-full"
+              wrapperClassName="w-full"
+            />
+            <div className="max-h-36 overflow-y-auto rounded-lg bg-surface-low p-1.5">
+              {filteredTeachers.length === 0 ? (
+                <p className="px-2 py-3 text-xs text-on-surface-variant">Không tìm thấy giáo viên.</p>
+              ) : (
+                <div className="flex flex-wrap gap-1">
+                  {filteredTeachers.map((t) => {
+                    const id = String(t.id);
+                    const selected = teacherIds.includes(id);
+                    return (
+                      <Chip key={t.id} selected={selected} onClick={() => onToggleTeacher(id)}>
+                        {t.name || t.email}
+                      </Chip>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        ) : null}
 
-        <div className="space-y-3 lg:col-span-7">
+        <div className={cn("space-y-3", showTeachers ? "lg:col-span-7" : "lg:col-span-12")}>
           <div className="space-y-2">
             <div className="text-xs font-semibold text-on-surface-variant">Năm</div>
             <div className="flex flex-wrap gap-1 rounded-lg bg-surface-low p-1.5">

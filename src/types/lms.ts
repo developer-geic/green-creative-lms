@@ -213,6 +213,7 @@ export type LmsAssessmentRecord = {
   writing?: number | string | null;
   general_comment?: string | null;
   teacher_suggestion?: string | null;
+  test_link?: string | null;
   tutoring?: string | null;
   suggestion_1?: string | null;
   suggestion_2?: string | null;
@@ -300,6 +301,7 @@ export type StudentAssessmentItem = {
   total?: number | null;
   general_comment?: string | null;
   teacher_suggestion?: string | null;
+  test_link?: string | null;
 };
 
 export type StudentOverview = {
