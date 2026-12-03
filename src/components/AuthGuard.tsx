@@ -2,9 +2,9 @@
 
 import { useEffect, useRef } from "react";
 import { signOut, useSession } from "next-auth/react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { setClientAccessToken } from "@/lib/api";
-import { subscribeForbidden, subscribeUnauthorized } from "@/lib/auth-events";
+import { subscribeUnauthorized } from "@/lib/auth-events";
 
 const LOGIN_PATH = "/login";
 
@@ -19,12 +19,11 @@ async function forceSignOut() {
 
 /**
  * Global session guard: refresh failure or API 401 → sign out to /login.
- * API 403 → navigate to /forbidden (session kept).
+ * API 403 is explained in place by PageAccess.
  */
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const { data: session, status } = useSession();
   const pathname = usePathname();
-  const router = useRouter();
   const signingOutRef = useRef(false);
 
   const sessionError = (session as { error?: string } | null)?.error;
@@ -35,7 +34,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   }, [accessToken]);
 
   useEffect(() => {
-    const unsubUnauthorized = subscribeUnauthorized(() => {
+    return subscribeUnauthorized(() => {
       if (signingOutRef.current) return;
       if (isAuthPublicPath(pathname)) return;
       signingOutRef.current = true;
@@ -43,17 +42,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
         signingOutRef.current = false;
       });
     });
-
-    const unsubForbidden = subscribeForbidden(() => {
-      if (isAuthPublicPath(pathname)) return;
-      router.replace("/forbidden");
-    });
-
-    return () => {
-      unsubUnauthorized();
-      unsubForbidden();
-    };
-  }, [pathname, router]);
+  }, [pathname]);
 
   useEffect(() => {
     if (status === "loading") return;

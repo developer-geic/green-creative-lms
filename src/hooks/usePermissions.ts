@@ -1,75 +1,83 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { lmsApi } from "@/lib/api";
-import type { LmsMenuItem } from "@/types/lms";
+import type { LmsMenuItem, LmsUser, PermissionInfo } from "@/types/lms";
 
-type MeCache = {
+type Me = {
+  user: LmsUser | null;
   permissions: string[];
   menus: LmsMenuItem[];
-  isAdmin: boolean;
+  catalog: PermissionInfo[];
+  /** The answer arrived, even if it was an error. */
+  ready: boolean;
+  /** The permissions below are real, not the empty start. */
+  loaded: boolean;
 };
 
-let cache: MeCache | null = null;
-let inflight: Promise<MeCache> | null = null;
+const EMPTY: Me = {
+  user: null,
+  permissions: [],
+  menus: [],
+  catalog: [],
+  ready: false,
+  loaded: false,
+};
 
-async function loadMe(): Promise<MeCache> {
-  if (cache) return cache;
-  if (inflight) return inflight;
-  inflight = lmsApi
+let state: Me = EMPTY;
+let inflight: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+
+function set(next: Me) {
+  state = next;
+  listeners.forEach((l) => l());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Reloads the signed-in user's permissions for every component at once. */
+export function refreshMe(): Promise<void> {
+  inflight ??= lmsApi
     .me()
     .then((res) => {
       const data = res.data || {};
-      const user = data.user || {};
-      const next: MeCache = {
-        permissions: data.permissions || user.permissions || [],
+      set({
+        user: data.user || null,
+        permissions: data.permissions || [],
         menus: data.menus || [],
-        isAdmin: user.role === "admin",
-      };
-      cache = next;
-      return next;
+        catalog: data.permission_catalog || [],
+        ready: true,
+        loaded: true,
+      });
     })
+    .catch(() => set({ ...state, ready: true }))
     .finally(() => {
       inflight = null;
     });
   return inflight;
 }
 
-export function invalidateMeCache() {
-  cache = null;
+export function clearMe() {
+  set(EMPTY);
 }
 
 export function usePermissions() {
-  const [permissions, setPermissions] = useState<string[]>(cache?.permissions || []);
-  const [menus, setMenus] = useState<LmsMenuItem[]>(cache?.menus || []);
-  const [isAdmin, setIsAdmin] = useState(cache?.isAdmin || false);
-  const [ready, setReady] = useState(Boolean(cache));
-
-  const refresh = useCallback(async () => {
-    cache = null;
-    const next = await loadMe();
-    setPermissions(next.permissions);
-    setMenus(next.menus);
-    setIsAdmin(next.isAdmin);
-    setReady(true);
-    return next;
-  }, []);
-
-  useEffect(() => {
-    loadMe()
-      .then((next) => {
-        setPermissions(next.permissions);
-        setMenus(next.menus);
-        setIsAdmin(next.isAdmin);
-        setReady(true);
-      })
-      .catch(() => setReady(true));
-  }, []);
-
-  const can = useCallback(
-    (code: string) => isAdmin || permissions.includes(code),
-    [isAdmin, permissions],
+  const me = useSyncExternalStore(
+    subscribe,
+    () => state,
+    () => EMPTY,
   );
 
-  return { permissions, menus, isAdmin, ready, can, refresh };
+  useEffect(() => {
+    if (!state.ready) void refreshMe();
+  }, []);
+
+  const can = useCallback((code: string) => me.permissions.includes(code), [me.permissions]);
+
+  return { ...me, can };
 }

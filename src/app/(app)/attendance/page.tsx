@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, RefreshCw, Save } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SelectField } from "@/components/SelectField";
+import { usePermissions } from "@/hooks/usePermissions";
 import { lmsApi } from "@/lib/api";
 import { buildQuery, cn, toLocalDateKey } from "@/lib/utils";
 
@@ -108,6 +109,8 @@ function isDateInClassWindow(
 }
 
 function AttendanceContent() {
+  const { can } = usePermissions();
+  const canManage = can("attendance.manage");
   const router = useRouter();
   const searchParams = useSearchParams();
   const now = new Date();
@@ -142,7 +145,7 @@ function AttendanceContent() {
   const classWindowLabel = formatClassWindow(data?.class?.start_date, data?.class?.end_date);
 
   useEffect(() => {
-    lmsApi.classes("?limit=100").then((res) => {
+    lmsApi.classOptions().then((res) => {
       const list = Array.isArray(res.data) ? res.data : [];
       setClasses(list);
       if (!classId && list[0]) setClassId(String(list[0].id));
@@ -491,7 +494,7 @@ function AttendanceContent() {
                               isDirty && "ring-2 ring-primary/35",
                               outsideWindow && "opacity-50",
                             )}
-                            disabled={!!data.class?.is_locked || outsideWindow}
+                            disabled={!canManage || !!data.class?.is_locked || outsideWindow}
                             value={status}
                             options={ATT_SELECT_OPTIONS}
                             onChange={(to) =>

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AvatarEditor, pickAvatarPath } from "@/components/AvatarEditor";
+import { usePermissions } from "@/hooks/usePermissions";
 import { lmsApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { LmsUser } from "@/types/lms";
@@ -69,10 +70,10 @@ function profileToForm(profile: Record<string, unknown> | null | undefined): Pro
 
 export default function ProfilePage() {
   const { data: session, update: updateSession } = useSession();
-  const sessionRole =
-    (session?.user as { role?: string } | undefined)?.role ||
-    (session as { user?: { role?: string } } | null)?.user?.role;
-  const [tab, setTab] = useState<TabId>(sessionRole === "admin" ? "security" : "pedagogy");
+  const { can } = usePermissions();
+  // People who approve profile changes have nobody to send a request to.
+  const approvesProfiles = can("users.manage");
+  const [tab, setTab] = useState<TabId>("pedagogy");
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<LmsUser | null>(null);
   const [directEditAvailable, setDirectEditAvailable] = useState(true);
@@ -88,7 +89,6 @@ export default function ProfilePage() {
   const [saving, startSave] = useTransition();
   const [pwSaving, startPwSave] = useTransition();
   const [avatarSaving, startAvatarSave] = useTransition();
-  const isAdmin = user?.role === "admin" || sessionRole === "admin";
 
   function load() {
     setLoading(true);
@@ -132,8 +132,8 @@ export default function ProfilePage() {
   }, []);
 
   useEffect(() => {
-    if (isAdmin && tab === "requests") setTab("security");
-  }, [isAdmin, tab]);
+    if (approvesProfiles && tab === "requests") setTab("security");
+  }, [approvesProfiles, tab]);
 
   function resetForm() {
     setForm(baseline);
@@ -209,16 +209,16 @@ export default function ProfilePage() {
     form.full_name ||
     user?.name ||
     (session?.user as { name?: string } | undefined)?.name ||
-    (isAdmin ? "Admin" : "Giáo viên");
+    "Người dùng";
   const email =
     user?.email || (session?.user as { email?: string } | undefined)?.email || "";
-  const role = user?.role;
+  const role = user?.role_detail?.name;
   const pendingCount = pendingRequest ? 1 : 0;
 
   const tabs: Array<{ id: TabId; label: string; icon: typeof UserRound; badge?: number }> = [
-    { id: "pedagogy", label: isAdmin ? "Thông tin tài khoản" : "Thông tin cá nhân", icon: UserRound },
+    { id: "pedagogy", label: approvesProfiles ? "Thông tin tài khoản" : "Thông tin cá nhân", icon: UserRound },
     { id: "security", label: "Bảo mật & Mật khẩu", icon: Shield },
-    ...(!isAdmin
+    ...(!approvesProfiles
       ? [{ id: "requests" as const, label: "Yêu cầu thay đổi", icon: History, badge: pendingCount }]
       : []),
   ];
@@ -245,12 +245,12 @@ export default function ProfilePage() {
             Hồ sơ cá nhân & Cài đặt tài khoản
           </h1>
           <p className="text-sm text-on-surface-variant">
-            {isAdmin
+            {approvesProfiles
               ? "Quản lý thông tin tài khoản admin và đổi mật khẩu LMS Sáng Tạo Xanh."
-              : "Quản lý hồ sơ giảng viên, quyền danh mục và thông tin xác thực LMS Sáng Tạo Xanh."}
+              : "Quản lý hồ sơ giảng viên, thông tin xác thực LMS Sáng Tạo Xanh."}
           </p>
         </div>
-        {!isAdmin ? (
+        {!approvesProfiles ? (
         <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
           <button type="button" className="btn btn-ghost" onClick={resetForm} disabled={saving}>
             Hủy bỏ
@@ -272,7 +272,7 @@ export default function ProfilePage() {
         ) : null}
       </div>
 
-      {!isAdmin ? (
+      {!approvesProfiles ? (
       <div className="relative overflow-hidden rounded-xl bg-surface p-4 shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
         <div className="absolute bottom-0 left-0 top-0 w-1.5 bg-primary" />
         <div className="flex flex-col gap-3 pl-3 md:flex-row md:items-center md:justify-between">
@@ -489,7 +489,7 @@ export default function ProfilePage() {
             <h3 className="text-lg font-semibold text-foreground">Đổi mật khẩu</h3>
           </div>
           <p className="text-sm text-on-surface-variant">
-            {isAdmin
+            {approvesProfiles
               ? "Đổi mật khẩu tài khoản admin. Sau khi đổi, dùng mật khẩu mới để đăng nhập lần sau."
               : "Đổi mật khẩu tài khoản LMS của bạn."}
           </p>

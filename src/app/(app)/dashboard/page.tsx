@@ -13,6 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
+import { IfCan } from "@/components/IfCan";
 import { lmsApi } from "@/lib/api";
 
 type DashboardData = {
@@ -96,14 +97,18 @@ export default function DashboardPage() {
             </p>
           </div>
           <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
-            <Link href="/attendance" className="btn btn-ghost w-full sm:w-auto">
-              <CheckCircle2 className="h-4 w-4" />
-              Điểm danh nhanh
-            </Link>
-            <Link href="/classes" className="btn btn-primary w-full sm:w-auto">
-              <Plus className="h-4 w-4" />
-              Thêm lớp mới
-            </Link>
+            <IfCan permission="attendance.view">
+              <Link href="/attendance" className="btn btn-ghost w-full sm:w-auto">
+                <CheckCircle2 className="h-4 w-4" />
+                Điểm danh nhanh
+              </Link>
+            </IfCan>
+            <IfCan permission="classes.manage">
+              <Link href="/classes" className="btn btn-primary w-full sm:w-auto">
+                <Plus className="h-4 w-4" />
+                Thêm lớp mới
+              </Link>
+            </IfCan>
           </div>
         </div>
       </div>
@@ -122,9 +127,11 @@ export default function DashboardPage() {
           </div>
           <div className="mt-4 flex items-center justify-between pt-1 text-xs text-on-surface-variant">
             <span>Đang vận hành</span>
-            <Link href="/classes" className="font-semibold text-primary hover:underline">
-              Chi tiết →
-            </Link>
+            <IfCan permission="classes.view">
+              <Link href="/classes" className="font-semibold text-primary hover:underline">
+                Chi tiết →
+              </Link>
+            </IfCan>
           </div>
         </div>
 
@@ -245,12 +252,16 @@ export default function DashboardPage() {
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-center">
-                    <Link href={`/classes/${c.id}`} className="btn btn-ghost !py-2">
-                      Vào lớp
-                    </Link>
-                    <Link href={`/attendance?class_id=${c.id}`} className="btn btn-primary !py-2">
-                      Điểm danh ngay
-                    </Link>
+                    <IfCan permission="classes.view">
+                      <Link href={`/classes/${c.id}`} className="btn btn-ghost !py-2">
+                        Vào lớp
+                      </Link>
+                    </IfCan>
+                    <IfCan permission="attendance.view">
+                      <Link href={`/attendance?class_id=${c.id}`} className="btn btn-primary !py-2">
+                        Điểm danh ngay
+                      </Link>
+                    </IfCan>
                   </div>
                 </div>
               ))}
@@ -288,12 +299,14 @@ export default function DashboardPage() {
                     <span className="pill pill-danger">Nghỉ {x.unexcused_count} buổi</span>
                   </div>
                   <div className="text-xs text-on-surface-variant">Lớp {x.class_code}</div>
-                  <Link
-                    href={`/students?q=${encodeURIComponent(x.name)}`}
-                    className="mt-1 text-center text-[11px] font-semibold text-primary hover:underline"
-                  >
-                    Xem hồ sơ →
-                  </Link>
+                  <IfCan permission="students.view">
+                    <Link
+                      href={`/students?q=${encodeURIComponent(x.name)}`}
+                      className="mt-1 text-center text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      Xem hồ sơ →
+                    </Link>
+                  </IfCan>
                 </div>
               ))}
               {!data.at_risk?.length ? (
@@ -315,12 +328,16 @@ export default function DashboardPage() {
               </div>
             </div>
             <div className="mt-3 flex gap-2">
-              <Link href="/classes" className="btn btn-ghost flex-1">
-                Lớp học
-              </Link>
-              <Link href="/attendance" className="btn btn-primary flex-1">
-                Điểm danh
-              </Link>
+              <IfCan permission="classes.view">
+                <Link href="/classes" className="btn btn-ghost flex-1">
+                  Lớp học
+                </Link>
+              </IfCan>
+              <IfCan permission="attendance.view">
+                <Link href="/attendance" className="btn btn-primary flex-1">
+                  Điểm danh
+                </Link>
+              </IfCan>
             </div>
           </div>
         </div>

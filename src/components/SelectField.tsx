@@ -3,7 +3,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
+import { matchesSearch } from "@/lib/search-text";
 import { cn } from "@/lib/utils";
+
+/** Longer lists than this get a search box. High enough to leave months alone. */
+const SEARCH_FROM = 15;
 
 export type SelectOption = {
   value: string;
@@ -45,9 +49,13 @@ export function SelectField({
   const [pos, setPos] = useState<MenuPos | null>(null);
   const [mounted, setMounted] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [query, setQuery] = useState("");
   const listId = useId();
   const selected = options.find((o) => o.value === value);
+  const searchable = options.length > SEARCH_FROM;
+  const shown = searchable && query.trim() ? options.filter((o) => o.value && matchesSearch(o.label, query)) : options;
 
   useEffect(() => {
     setMounted(true);
@@ -58,7 +66,7 @@ export function SelectField({
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
-    const menuMax = 224;
+    const menuMax = searchable ? 288 : 224;
     const openUp = spaceBelow < menuMax && rect.top > spaceBelow;
     setPos({
       top: openUp ? rect.top - 4 : rect.bottom + 4,
@@ -90,7 +98,9 @@ export function SelectField({
       setOpen(false);
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      triggerRef.current?.focus({ preventScroll: true });
     }
     document.addEventListener("mousedown", onDoc);
     window.addEventListener("keydown", onKey);
@@ -100,19 +110,22 @@ export function SelectField({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) setQuery("");
+  }, [open]);
+
   function select(opt: SelectOption) {
     if (opt.disabled) return;
     onChange(opt.value);
     setOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
   }
 
   const menu =
     open && mounted && pos
       ? createPortal(
-          <ul
+          <div
             ref={listRef}
-            id={listId}
-            role="listbox"
             style={{
               position: "fixed",
               top: pos.top,
@@ -122,14 +135,35 @@ export function SelectField({
               zIndex: 80,
             }}
             className={cn(
-              "max-h-56 overflow-auto rounded-xl border border-surface-high bg-surface py-1 shadow-lg",
+              "flex max-h-72 flex-col overflow-hidden rounded-xl border border-surface-high bg-surface py-1 shadow-lg",
               size === "sm" && "text-[11px]",
             )}
           >
-            {options.length === 0 ? (
-              <li className="px-3 py-2 text-on-surface-variant">Không có lựa chọn</li>
+            {searchable ? (
+              <div className="border-b border-surface-high px-2 pb-2 pt-1">
+                <input
+                  autoFocus
+                  type="text"
+                  className="input !h-9"
+                  placeholder="Tìm nhanh"
+                  aria-label="Tìm trong danh sách"
+                  aria-controls={listId}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    const first = shown.find((o) => !o.disabled);
+                    if (query.trim() && first) select(first);
+                  }}
+                />
+              </div>
+            ) : null}
+            <ul id={listId} role="listbox" className="min-h-0 max-h-56 overflow-auto">
+            {shown.length === 0 ? (
+              <li className="px-3 py-2 text-on-surface-variant">{query.trim() ? "Không tìm thấy" : "Không có lựa chọn"}</li>
             ) : (
-              options.map((opt) => {
+              shown.map((opt) => {
                 const isSelected = opt.value === value;
                 return (
                   <li key={opt.value || "__empty"} role="option" aria-selected={isSelected}>
@@ -161,7 +195,8 @@ export function SelectField({
                 );
               })
             )}
-          </ul>,
+            </ul>
+          </div>,
           document.body,
         )
       : null;
@@ -179,6 +214,7 @@ export function SelectField({
         />
       ) : null}
       <button
+        ref={triggerRef}
         type="button"
         id={id}
         disabled={disabled}

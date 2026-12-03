@@ -134,7 +134,7 @@ function AssessmentsContent() {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    lmsApi.classes("?limit=100").then((res) => {
+    lmsApi.classOptions().then((res) => {
       const list = res.data || [];
       setClasses(list);
       if (!classId && list[0]) setClassId(String(list[0].id));
@@ -347,7 +347,7 @@ function AssessmentsContent() {
                 key={period}
                 period={period}
                 record={period === "mid" ? data.mid : data.final}
-                locked={locked}
+                locked={locked || !can("assessments.manage")}
                 attendanceLabel={data.attendance_summary?.label}
                 homeworkLabel={data.homework_summary?.label}
                 attendanceRate={data.attendance_summary?.rate}

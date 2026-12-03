@@ -3,65 +3,21 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
-import {
-  ArrowLeftRight,
-  Bell,
-  BookOpen,
-  CalendarCheck,
-  ChartColumn,
-  ClipboardList,
-  GraduationCap,
-  LayoutDashboard,
-  Library,
-  LogOut,
-  Menu,
-  ShieldCheck,
-  Upload,
-  Users,
-  UserCircle,
-  X,
-  type LucideIcon,
-} from "lucide-react";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { Bell, LogOut, Menu, X, type LucideIcon } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { SearchField } from "@/components/SearchField";
-import { invalidateMeCache } from "@/hooks/usePermissions";
+import { PageAccess } from "@/components/PageAccess";
+import { clearMe, refreshMe, usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import { lmsApi } from "@/lib/api";
+import { menuIcon } from "@/lib/menu-icons";
 import type { LmsMenuItem } from "@/types/lms";
 
-const ICON_MAP: Record<string, LucideIcon> = {
-  LayoutDashboard,
-  CalendarCheck,
-  ClipboardList,
-  GraduationCap,
-  BookOpen,
-  Library,
-  ShieldCheck,
-  Users,
-  ChartColumn,
-  Upload,
-  Bell,
-  UserCircle,
-};
-
-const FALLBACK_SIDEBAR: LmsMenuItem[] = [
+/** Open to everyone, so shown until the real menu arrives. */
+const FALLBACK_MENU: LmsMenuItem[] = [
   { id: 1, label: "Tổng quan", href: "/dashboard", icon: "LayoutDashboard", placement: "sidebar", sort_order: 10 },
-  { id: 2, label: "Điểm danh", href: "/attendance", icon: "CalendarCheck", placement: "sidebar", sort_order: 20 },
-  {
-    id: 3,
-    label: "Tiến độ & Đánh giá",
-    href: "/progress",
-    icon: "ClipboardList",
-    placement: "sidebar",
-    sort_order: 30,
-    also_active_for: ["/assessments"],
-  },
-  { id: 4, label: "Tra cứu học viên", href: "/students", icon: "GraduationCap", placement: "sidebar", sort_order: 40 },
-];
-
-const FALLBACK_BOTTOM: LmsMenuItem[] = [
-  { id: 10, label: "Thông báo", href: "/announcements", icon: "Bell", placement: "bottom", sort_order: 10 },
-  { id: 11, label: "Cài đặt & Hồ sơ", href: "/profile", icon: "UserCircle", placement: "bottom", sort_order: 20 },
+  { id: 2, label: "Thông báo", href: "/announcements", icon: "Bell", placement: "bottom", sort_order: 10 },
+  { id: 3, label: "Cài đặt & Hồ sơ", href: "/profile", icon: "UserCircle", placement: "bottom", sort_order: 20 },
 ];
 
 function NavItem({
@@ -101,31 +57,22 @@ function NavItem({
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { data: session } = useSession();
-  const role = (session?.user as { role?: string; name?: string; email?: string } | undefined)?.role;
-  const isAdmin = role === "admin";
+  const { user, menus, can } = usePermissions();
+  const roleName = user?.role_detail?.name || "Chưa có vai trò";
   const userName =
     (session?.user as { name?: string } | undefined)?.name ||
     (session?.user as { email?: string } | undefined)?.email ||
     "Người dùng";
   const [unread, setUnread] = useState(0);
-  const [menus, setMenus] = useState<LmsMenuItem[]>([]);
-  const [roleLabel, setRoleLabel] = useState<string | null>(null);
-  const [, startTransition] = useTransition();
   const [search, setSearch] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
-    Promise.all([
-      lmsApi.unreadCount().catch(() => ({ data: { count: 0 } })),
-      lmsApi.me().catch(() => null),
-    ]).then(([unreadRes, meRes]) => {
-      startTransition(() => {
-        setUnread(unreadRes.data?.count || 0);
-        const list = (meRes?.data?.menus as LmsMenuItem[]) || [];
-        setMenus(list);
-        setRoleLabel(meRes?.data?.user?.role_detail?.name || null);
-      });
-    });
+    void refreshMe();
+    lmsApi
+      .unreadCount()
+      .then((res) => setUnread(res.data?.count || 0))
+      .catch(() => setUnread(0));
   }, [pathname]);
 
   useEffect(() => {
@@ -142,7 +89,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [mobileNavOpen]);
 
   const { sidebar, bottom } = useMemo(() => {
-    const source = menus.length ? menus : [...FALLBACK_SIDEBAR, ...FALLBACK_BOTTOM];
+    const source = menus.length ? menus : FALLBACK_MENU;
     return {
       sidebar: source
         .filter((m) => m.placement !== "bottom")
@@ -199,23 +146,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
 
-          <div className="px-4 pb-1 pt-2">
-            <div className="flex items-center justify-between rounded-lg bg-surface-low p-1">
-              <div className="flex items-center gap-1.5 px-1.5">
-                <ShieldCheck className="h-4 w-4 text-primary" />
-                <span className="text-[11px] font-semibold text-foreground">
-                  {isAdmin ? "Admin" : roleLabel || "Giáo viên"}
-                </span>
-              </div>
-              <span className="rounded p-1 text-on-surface-variant" title="Vai trò hiện tại">
-                <ArrowLeftRight className="h-3.5 w-3.5" />
-              </span>
-            </div>
-          </div>
-
           <nav className="flex max-h-[calc(100vh-140px)] flex-col gap-1 overflow-y-auto px-4 py-2">
             {sidebar.map((item) => {
-              const Icon = ICON_MAP[item.icon || ""] || LayoutDashboard;
+              const Icon = menuIcon(item.icon);
               return (
                 <NavItem
                   key={`${item.id}-${item.href}`}
@@ -229,7 +162,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })}
             {bottom.length ? <div className="mx-2 my-1 h-px bg-surface-high" /> : null}
             {bottom.map((item) => {
-              const Icon = ICON_MAP[item.icon || ""] || Bell;
+              const Icon = menuIcon(item.icon);
               return (
                 <NavItem
                   key={`${item.id}-${item.href}`}
@@ -254,7 +187,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="flex min-w-0 flex-col">
                 <span className="truncate text-xs font-semibold text-foreground">{userName}</span>
                 <span className="text-[11px] text-on-surface-variant">
-                  {isAdmin ? "Ban Đào Tạo" : roleLabel || "Giảng viên"}
+                  {roleName}
                 </span>
               </div>
             </div>
@@ -263,7 +196,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="rounded p-1 text-on-surface-variant transition-colors hover:text-foreground"
               title="Đăng xuất"
               onClick={() => {
-                invalidateMeCache();
+                clearMe();
                 void lmsApi
                   .logout()
                   .catch(() => undefined)
@@ -295,31 +228,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span className="text-outline">/</span>
               <span className="text-foreground">Hệ thống Quản trị</span>
             </div>
-            <form
-              className="min-w-0 max-w-sm flex-1"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (search.trim()) {
-                  window.location.href = `/students?q=${encodeURIComponent(search.trim())}`;
-                }
-              }}
-            >
-              <SearchField
-                placeholder="Tra cứu lớp, HV..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full"
-                wrapperClassName="w-full"
-              />
-            </form>
+            {can("students.view") ? (
+              <form
+                className="min-w-0 max-w-sm flex-1"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (search.trim()) {
+                    window.location.href = `/students?q=${encodeURIComponent(search.trim())}`;
+                  }
+                }}
+              >
+                <SearchField
+                  placeholder="Tra cứu học viên..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full"
+                  wrapperClassName="w-full"
+                />
+              </form>
+            ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2 md:gap-4">
-            <div className="hidden items-center gap-1.5 rounded-full bg-surface-high px-3 py-1 sm:flex">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />
-              <span className="text-[11px] font-semibold text-foreground">
-                {isAdmin ? "Admin / Giảng viên" : roleLabel || "Giảng viên"}
-              </span>
-            </div>
             <Link
               href="/announcements"
               className="relative rounded-lg p-1.5 text-on-surface-variant transition-colors hover:bg-surface-low hover:text-foreground"
@@ -334,7 +263,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="hidden flex-col text-right lg:flex">
                 <span className="text-xs font-semibold text-foreground">{userName}</span>
                 <span className="text-[11px] font-medium text-primary">
-                  {isAdmin ? "Giáo viên / Quản trị viên" : roleLabel || "Giáo viên"}
+                  {roleName}
                 </span>
               </div>
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-container text-xs font-bold text-on-primary">
@@ -344,7 +273,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="w-full flex-1 bg-background px-4 pb-6 pt-20 md:px-6">{children}</main>
+        <main className="w-full flex-1 bg-background px-4 pb-6 pt-20 md:px-6"><PageAccess>{children}</PageAccess></main>
       </div>
     </div>
   );

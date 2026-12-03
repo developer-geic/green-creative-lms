@@ -1,12 +1,14 @@
 "use client";
 
 import { FormEvent, Suspense, useEffect, useState, useTransition } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { Bell, PenLine, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { lmsApi } from "@/lib/api";
-import { buildQuery, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { Pagination } from "@/components/Pagination";
+import { usePagedList } from "@/hooks/usePagedList";
 import { usePermissions } from "@/hooks/usePermissions";
 
 const POLL_MS = 120_000;
@@ -150,7 +152,6 @@ function FeedSkeleton() {
 }
 
 function AnnouncementsContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const { data: session } = useSession();
   const { can } = usePermissions();
@@ -160,43 +161,40 @@ function AnnouncementsContent() {
     (session?.user as { email?: string } | undefined)?.email ||
     "Bạn";
 
-  const [items, setItems] = useState<AnnouncementItem[]>([]);
+  const { items, total, paging, loading, load: loadList, reload, goTo, topRef } =
+    usePagedList<AnnouncementItem>("/announcements", lmsApi.announcements);
   const [readStatus, setReadStatus] = useState<ReadFilter>(
     (searchParams.get("read_status") as ReadFilter) || "",
   );
   const [unread, setUnread] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [pending, startTransition] = useTransition();
 
-  function fetchFeed(opts?: { syncUrl?: boolean }) {
-    const syncUrl = opts?.syncUrl ?? false;
-    const query = buildQuery({ read_status: readStatus || undefined });
-    if (syncUrl) {
-      router.replace(`/announcements${query}`);
-    }
-    return Promise.all([
-      lmsApi.announcements(query),
-      lmsApi.unreadCount().catch(() => ({ data: { count: 0 } })),
-    ])
-      .then(([listRes, unreadRes]) => {
-        setItems(listRes.data || []);
-        setUnread(unreadRes.data?.count || 0);
-      })
-      .catch((e) => toast.error(e.message || "Không tải được thông báo"))
-      .finally(() => setLoading(false));
+  function loadUnread() {
+    lmsApi
+      .unreadCount()
+      .then((res) => setUnread(res.data?.count || 0))
+      .catch(() => {});
+  }
+
+  function refresh() {
+    loadUnread();
+    return reload({ silent: true });
+  }
+
+  function applyFilter(next: ReadFilter) {
+    setReadStatus(next);
+    void loadList({ read_status: next });
   }
 
   useEffect(() => {
-    setLoading(true);
-    void fetchFeed({ syncUrl: true });
-    const id = window.setInterval(() => {
-      void fetchFeed({ syncUrl: false });
-    }, POLL_MS);
+    void loadList({ read_status: readStatus }, paging);
+    loadUnread();
+    const id = window.setInterval(() => void refresh(), POLL_MS);
     return () => window.clearInterval(id);
-  }, [readStatus]);
+  }, []);
 
   function openModal() {
     setTitle("");
@@ -220,8 +218,8 @@ function AnnouncementsContent() {
         setModalOpen(false);
         setTitle("");
         setBody("");
-        setLoading(true);
-        await fetchFeed({ syncUrl: false });
+        // A new post is at the top of the first page.
+        await loadList({ read_status: readStatus });
       } catch (err: unknown) {
         toast.error(err instanceof Error ? err.message : "Không đăng được thông báo");
       }
@@ -231,7 +229,7 @@ function AnnouncementsContent() {
   async function markRead(id: number) {
     try {
       await lmsApi.markAnnouncementRead(id);
-      await fetchFeed({ syncUrl: false });
+      await refresh();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Không đánh dấu được");
     }
@@ -241,7 +239,7 @@ function AnnouncementsContent() {
     try {
       await lmsApi.recallAnnouncement(id);
       toast.success("Đã thu hồi");
-      await fetchFeed({ syncUrl: false });
+      await refresh();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Không thu hồi được");
     }
@@ -294,7 +292,7 @@ function AnnouncementsContent() {
                   ? "bg-surface text-primary shadow-sm"
                   : "text-on-surface-variant hover:text-foreground",
               )}
-              onClick={() => setReadStatus(f.value)}
+              onClick={() => applyFilter(f.value)}
             >
               {f.label}
             </button>
@@ -302,10 +300,10 @@ function AnnouncementsContent() {
         })}
       </div>
 
-      {loading ? (
+      {loading && !items.length ? (
         <FeedSkeleton />
       ) : items.length > 0 ? (
-        <div className="space-y-3">
+        <div ref={topRef} className={cn("scroll-mt-20 space-y-3 transition-opacity", loading && "opacity-50")}>
           {items.map((a) => {
             const recalled = a.status === "recalled";
             const unreadItem = !a.is_read && !recalled;
@@ -381,6 +379,7 @@ function AnnouncementsContent() {
               </article>
             );
           })}
+          <Pagination {...paging} total={total} unit="thông báo" onChange={goTo} className="pt-2" />
         </div>
       ) : (
         <div className="card flex flex-col items-center gap-2 py-12 text-center">

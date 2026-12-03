@@ -5,12 +5,17 @@ import { notifyForbidden, notifyUnauthorized } from "@/lib/auth-events";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8880/api/v1";
 
-export type ApiError = {
-  status: "error";
-  statusCode: number;
-  message: string;
-  errors?: Record<string, string[]>;
-};
+/** A failed API call. An Error, so `err.message` is the server's own explanation. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly statusCode: number,
+    readonly errors?: Record<string, string[]>,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
 
 let clientAccessToken: string | undefined;
 
@@ -57,15 +62,17 @@ export async function lmsFetch<T = any>(
       if (res.status === 401) {
         notifyUnauthorized();
       } else if (res.status === 403) {
-        notifyForbidden();
+        notifyForbidden({
+          message: json.message || "Bạn chưa được phép làm việc này",
+          reason: json.reason || "forbidden",
+          missing: json.missing_permissions || [],
+          kind: (rest.method || "GET") === "GET" ? "view" : "action",
+        });
       }
     }
-    throw {
-      status: "error",
-      statusCode: res.status,
-      message: json.message || "Request failed",
-      errors: json.errors,
-    } as ApiError;
+    // A validation error says more in its first field message than in its title.
+    const detail = json.errors ? Object.values(json.errors as Record<string, string[]>)[0]?.[0] : null;
+    throw new ApiError(detail || json.message || "Không thực hiện được", res.status, json.errors);
   }
 
   return json as T;
@@ -208,11 +215,6 @@ export const lmsApi = {
     lmsFetch(`/lms/catalogs/absorption-levels/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteCatalogAbsorption: (id: number | string) =>
     lmsFetch(`/lms/catalogs/absorption-levels/${id}`, { method: "DELETE" }),
-  updateCatalogPermissions: (userId: number | string, body: unknown) =>
-    lmsFetch(`/lms/users/${userId}/catalog-permissions`, {
-      method: "PUT",
-      body: JSON.stringify(body),
-    }),
   updateUser: (id: number | string, body: unknown) =>
     lmsFetch(`/lms/users/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteUser: (id: number | string) =>
@@ -221,12 +223,6 @@ export const lmsApi = {
     lmsFetch(`/lms/users/${id}/reset-password`, { method: "POST" }),
   logout: () => lmsFetch("/lms/auth/logout", { method: "POST" }),
   rbacPermissions: () => lmsFetch("/lms/rbac/permissions"),
-  createRbacPermission: (body: unknown) =>
-    lmsFetch("/lms/rbac/permissions", { method: "POST", body: JSON.stringify(body) }),
-  updateRbacPermission: (id: number | string, body: unknown) =>
-    lmsFetch(`/lms/rbac/permissions/${id}`, { method: "PUT", body: JSON.stringify(body) }),
-  deleteRbacPermission: (id: number | string) =>
-    lmsFetch(`/lms/rbac/permissions/${id}`, { method: "DELETE" }),
   rbacRoles: () => lmsFetch("/lms/rbac/roles"),
   rbacRoleOptions: () => lmsFetch("/lms/rbac/roles-options"),
   createRbacRole: (body: unknown) =>
@@ -275,10 +271,12 @@ export const lmsApi = {
   stats: (query = "") => lmsFetch(`/lms/stats${query}`),
   users: (query = "") => lmsFetch(`/lms/users${query}`),
   userDetail: (id: number | string) => lmsFetch(`/lms/users/${id}`),
-  approveUser: (id: number | string, role: string) =>
+  classOptions: () => lmsFetch("/lms/class-options"),
+  teacherOptions: () => lmsFetch("/lms/teacher-options"),
+  approveUser: (id: number | string, lmsRoleId: number) =>
     lmsFetch(`/lms/users/${id}/approve`, {
       method: "POST",
-      body: JSON.stringify({ role }),
+      body: JSON.stringify({ lms_role_id: lmsRoleId }),
     }),
   createUser: (body: unknown) =>
     lmsFetch("/lms/users", { method: "POST", body: JSON.stringify(body) }),

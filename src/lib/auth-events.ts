@@ -1,20 +1,28 @@
-type Listener = () => void;
+import type { PermissionInfo } from "@/types/lms";
 
-let unauthorizedListener: Listener | null = null;
-let forbiddenListener: Listener | null = null;
+export type ForbiddenInfo = {
+  message: string;
+  /** Why the server refused: "missing_permission", "class_locked"… */
+  reason: string;
+  missing: PermissionInfo[];
+  /** "view": a page could not load. "action": a save or delete was refused. */
+  kind: "view" | "action";
+};
+
+let unauthorizedListener: (() => void) | null = null;
+let forbiddenListener: ((info: ForbiddenInfo) => void) | null = null;
 let unauthorizedInFlight = false;
-let forbiddenInFlight = false;
 
 /** Register the single AuthGuard handler for 401 / dead session. */
-export function subscribeUnauthorized(listener: Listener): () => void {
+export function subscribeUnauthorized(listener: () => void): () => void {
   unauthorizedListener = listener;
   return () => {
     if (unauthorizedListener === listener) unauthorizedListener = null;
   };
 }
 
-/** Register the single handler that navigates to /forbidden on API 403. */
-export function subscribeForbidden(listener: Listener): () => void {
+/** Register the single handler that explains an API 403 to the user. */
+export function subscribeForbidden(listener: (info: ForbiddenInfo) => void): () => void {
   forbiddenListener = listener;
   return () => {
     if (forbiddenListener === listener) forbiddenListener = null;
@@ -36,16 +44,7 @@ export function notifyUnauthorized(): void {
   }
 }
 
-export function notifyForbidden(): void {
+export function notifyForbidden(info: ForbiddenInfo): void {
   if (typeof window === "undefined") return;
-  if (forbiddenInFlight) return;
-  if (window.location.pathname.startsWith("/forbidden")) return;
-  forbiddenInFlight = true;
-  try {
-    forbiddenListener?.();
-  } finally {
-    queueMicrotask(() => {
-      forbiddenInFlight = false;
-    });
-  }
+  forbiddenListener?.(info);
 }

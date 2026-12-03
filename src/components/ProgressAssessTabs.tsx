@@ -3,14 +3,16 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ClipboardCheck, ClipboardList } from "lucide-react";
+import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 
 const TABS = [
-  { href: "/progress", label: "Tiến độ BTVN", icon: ClipboardList },
-  { href: "/assessments", label: "Đánh giá học viên", icon: ClipboardCheck },
+  { href: "/progress", label: "Tiến độ BTVN", permission: "progress.view", icon: ClipboardList },
+  { href: "/assessments", label: "Đánh giá học viên", permission: "assessments.view", icon: ClipboardCheck },
 ] as const;
 
 export function ProgressAssessTabs() {
+  const { can } = usePermissions();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -24,7 +26,7 @@ export function ProgressAssessTabs() {
 
   return (
     <div className="flex flex-wrap gap-1 rounded-xl bg-surface-low p-1">
-      {TABS.map(({ href, label, icon: Icon }) => {
+      {TABS.filter((t) => can(t.permission)).map(({ href, label, icon: Icon }) => {
         const active = pathname === href || pathname.startsWith(`${href}/`);
         return (
           <Link

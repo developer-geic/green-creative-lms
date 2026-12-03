@@ -22,11 +22,6 @@ export const PROFILE_FIELD_KEYS = [
 
 export type ProfileFieldKey = (typeof PROFILE_FIELD_KEYS)[number];
 
-const ROLE_LABELS: Record<string, string> = {
-  admin: "Admin",
-  teacher: "Giáo viên",
-};
-
 const USER_STATUS_LABELS: Record<string, string> = {
   pending: "Chờ duyệt",
   approved: "Đã duyệt",
@@ -51,20 +46,6 @@ const CLASS_ROLE_LABELS: Record<string, string> = {
   assistant: "Trợ giảng",
   lead: "Giáo viên chính",
 };
-
-export function roleLabel(role?: string | null): string {
-  if (!role) return "—";
-  return ROLE_LABELS[role] || role;
-}
-
-/** Admins are shown as such; everyone else by their assigned LMS role. */
-export function userRoleLabel(
-  role?: string | null,
-  roleDetail?: { name: string } | null,
-): string {
-  if (role !== "admin" && roleDetail?.name) return roleDetail.name;
-  return roleLabel(role);
-}
 
 export function userStatusLabel(status?: string | null): string {
   if (!status) return "—";

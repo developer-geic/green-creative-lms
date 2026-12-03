@@ -4,11 +4,11 @@ import { Filter, RefreshCw, X } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { SearchField } from "@/components/SearchField";
 import { cn } from "@/lib/utils";
-import type { LmsUser } from "@/types/lms";
+import type { TeacherOption } from "@/types/lms";
 
 type StatsFiltersProps = {
   showTeachers: boolean;
-  teachers: LmsUser[];
+  teachers: TeacherOption[];
   teacherIds: string[];
   years: string[];
   months: string[];

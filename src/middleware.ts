@@ -22,6 +22,5 @@ export const config = {
     "/import/:path*",
     "/catalogs/:path*",
     "/rbac/:path*",
-    "/forbidden",
   ],
 };

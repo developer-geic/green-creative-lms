@@ -2,7 +2,9 @@
 
 import { FormEvent, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { Pagination } from "@/components/Pagination";
 import { lmsApi } from "@/lib/api";
+import { DEFAULT_PAGE_SIZE, slicePage, type PageState } from "@/lib/pagination";
 import { invalidateCatalogCache } from "@/hooks/useCatalog";
 import type { LmsCatalogItem } from "@/types/lms";
 
@@ -55,6 +57,8 @@ export function CatalogCrudPanel({
   canDelete?: boolean;
 }) {
   const [pending, startTransition] = useTransition();
+  const [paging, setPaging] = useState<PageState>({ page: 1, limit: DEFAULT_PAGE_SIZE });
+  const shown = slicePage(items, paging);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [programId, setProgramId] = useState("");
@@ -205,7 +209,8 @@ export function CatalogCrudPanel({
       </form>
       ) : null}
 
-      <div className="card overflow-x-auto">
+      <div className="card">
+        <div className="overflow-x-auto">
         {loading ? (
           <div className="space-y-2 py-2">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -225,7 +230,7 @@ export function CatalogCrudPanel({
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => (
+              {shown.rows.map((item) => (
                 <tr key={item.id} className="border-b border-border/70">
                   <td className="py-2 font-mono text-xs">{item.code}</td>
                   <td className="font-medium">{item.name}</td>
@@ -286,6 +291,8 @@ export function CatalogCrudPanel({
         {!loading && !items.length && (
           <p className="py-6 text-center text-sm text-slate-500">Chưa có mục nào. Thêm ở form phía trên.</p>
         )}
+        </div>
+        <Pagination page={shown.page} limit={paging.limit} total={items.length} unit="mục" onChange={setPaging} className="pt-4" />
       </div>
     </div>
   );

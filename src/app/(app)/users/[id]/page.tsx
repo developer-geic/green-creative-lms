@@ -9,8 +9,8 @@ import { toast } from "sonner";
 import { AvatarEditor, pickAvatarPath } from "@/components/AvatarEditor";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ErrorStatusView } from "@/components/ErrorStatusView";
-import { SelectField } from "@/components/SelectField";
-import { invalidateMeCache, usePermissions } from "@/hooks/usePermissions";
+import { RoleSelect } from "@/components/RoleSelect";
+import { usePermissions } from "@/hooks/usePermissions";
 import { lmsApi } from "@/lib/api";
 import type {
   LmsRbacRole,
@@ -28,7 +28,6 @@ import {
   parsePayloadDiff,
   requestStatusLabel,
   requestStatusPillClass,
-  userRoleLabel,
   userStatusLabel,
   userStatusPillClass,
 } from "./user-detail-fields";
@@ -81,8 +80,7 @@ export default function UserDetailPage() {
   const router = useRouter();
   const { data: session } = useSession();
   const { can } = usePermissions();
-  const canUpdate = can("users.update");
-  const canDelete = can("users.delete");
+  const canManage = can("users.manage");
   const [data, setData] = useState<UserDetailPayload | null>(null);
   const [missing, setMissing] = useState(false);
   const [avatarOverride, setAvatarOverride] = useState<string | null>(null);
@@ -219,19 +217,15 @@ export default function UserDetailPage() {
     pickAvatarPath(user) ||
     pickAvatarPath(profile) ||
     null;
-  const isTeacher = user?.role === "teacher";
   const sessionUserId = session?.user?.id;
   const isSelf =
     sessionUserId != null && user?.id != null && Number(sessionUserId) === Number(user.id);
-  const showAccountActions = (canUpdate || canDelete) && !isSelf;
+  const showAccountActions = canManage && !isSelf;
 
   return (
     <div className="flex w-full flex-col gap-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-primary">
-            Phân quyền & Kiểm soát truy cập
-          </div>
           <h1 className="text-3xl font-bold tracking-tight text-foreground">{displayName}</h1>
         </div>
         <Link
@@ -256,7 +250,9 @@ export default function UserDetailPage() {
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl font-bold text-foreground">{displayName}</h2>
-              <span className="pill pill-good">{userRoleLabel(user?.role, user?.role_detail)}</span>
+              <span className={user?.role_detail ? "pill pill-good" : "pill pill-warn"}>
+                {user?.role_detail?.name ?? "Chưa có vai trò"}
+              </span>
               <span className={userStatusPillClass(user?.status)}>
                 {userStatusLabel(user?.status)}
               </span>
@@ -283,7 +279,7 @@ export default function UserDetailPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2 p-4">
-            {canUpdate && user?.status !== "pending" ? (
+            {canManage && user?.status !== "pending" ? (
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -292,7 +288,7 @@ export default function UserDetailPage() {
                 Reset mật khẩu
               </button>
             ) : null}
-            {canUpdate && user?.status === "approved" ? (
+            {canManage && user?.status === "approved" ? (
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -301,7 +297,7 @@ export default function UserDetailPage() {
                 Vô hiệu hóa
               </button>
             ) : null}
-            {canUpdate && user?.status === "disabled" ? (
+            {canManage && user?.status === "disabled" ? (
               <button
                 type="button"
                 className="btn btn-primary"
@@ -310,7 +306,7 @@ export default function UserDetailPage() {
                 Kích hoạt lại
               </button>
             ) : null}
-            {canDelete ? (
+            {canManage ? (
               <button
                 type="button"
                 className="btn btn-danger"
@@ -357,55 +353,32 @@ export default function UserDetailPage() {
         )}
       </div>
 
-      {isTeacher ? (
-        <div className="overflow-hidden rounded-xl bg-surface shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
-          <div className="border-b border-surface-low px-4 py-3">
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-primary" />
-              <h2 className="text-lg font-semibold text-foreground">Vai trò LMS</h2>
-            </div>
-            <p className="mt-1 text-xs text-on-surface-variant">
-              Quyền menu và quản lý danh mục lấy theo vai trò — chỉnh tại Quyền &amp; Vai trò.
-            </p>
-          </div>
-          <div className="space-y-3 p-4">
-            <SelectField
-              aria-label="Vai trò"
-              value={user?.lms_role_id ? String(user.lms_role_id) : ""}
-              options={[
-                { value: "", label: "— Chưa gán —" },
-                ...roles.map((r) => ({
-                  value: String(r.id),
-                  label: `${r.name} (${r.code})`,
-                })),
-              ]}
-              onChange={async (v) => {
-                setSavingRole(true);
-                try {
-                  await lmsApi.updateUser(id, {
-                    lms_role_id: v ? Number(v) : null,
-                  });
-                  toast.success("Đã cập nhật vai trò");
-                  invalidateMeCache();
-                  load();
-                } catch (e: unknown) {
-                  toast.error(e instanceof Error ? e.message : "Không lưu được vai trò");
-                } finally {
-                  setSavingRole(false);
-                }
-              }}
-            />
-            {savingRole ? (
-              <p className="text-xs text-on-surface-variant">Đang lưu…</p>
-            ) : null}
-            {user?.role_detail ? (
-              <p className="text-sm text-on-surface-variant">
-                Hiện tại: <b className="text-foreground">{user.role_detail.name}</b>
-              </p>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+      <div className="rounded-xl bg-surface p-4 shadow-[0_1px_8px_rgba(0,0,0,0.04)] md:p-6">
+        <h2 className="text-lg font-semibold text-foreground">Vai trò</h2>
+        <p className="mb-3 mt-1 text-xs text-on-surface-variant">
+          {isSelf
+            ? "Bạn không thể tự đổi vai trò của mình. Hãy nhờ một Admin khác."
+            : "Vai trò quyết định người này mở được trang nào và làm được gì."}
+        </p>
+        <RoleSelect
+          className="max-w-sm"
+          roles={roles}
+          value={user?.lms_role_id ? String(user.lms_role_id) : ""}
+          disabled={!canManage || isSelf || savingRole || user?.status === "pending"}
+          onChange={async (v) => {
+            setSavingRole(true);
+            try {
+              await lmsApi.updateUser(id, { lms_role_id: Number(v) });
+              toast.success("Đã đổi vai trò");
+              load();
+            } catch (e: unknown) {
+              toast.error(e instanceof Error ? e.message : "Không đổi được vai trò");
+            } finally {
+              setSavingRole(false);
+            }
+          }}
+        />
+      </div>
 
       <div className="overflow-hidden rounded-xl bg-surface shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
         <div className="border-b border-surface-low px-4 py-3">

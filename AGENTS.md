@@ -36,7 +36,9 @@ Env local ở `.env.local`: `NEXT_PUBLIC_API_URL=http://localhost:8880/api/v1`, 
 - Trang chủ yếu là **client component** (LMS không cần SEO).
 - Gọi API chỉ qua `lmsApi` trong [`src/lib/api.ts`](src/lib/api.ts); thêm endpoint mới vào đó. `lmsFetch` ném `ApiError` khi lỗi và không cache.
 - Ngoại lệ: [`src/auth.ts`](src/auth.ts) gọi `fetch` trực tiếp cho login / refresh.
-- 401 → đăng xuất về `/login`. 403 → `/forbidden`, giữ session.
+- 401 → đăng xuất về `/login`. 403 → giải thích tại chỗ (mục 5), giữ session.
+- Danh sách dài: dùng [`usePagedList`](src/hooks/usePagedList.ts) + [`Pagination`](src/components/Pagination.tsx) (trang và bộ lọc nằm trên URL). Không gọi `?limit=100` để lấy "tất cả". Ô chọn lớp dùng `lmsApi.classOptions()`. Dữ liệu đã tải đủ thì `slicePage`.
+- `SelectField` tự có ô tìm khi danh sách trên 15 mục.
 - Types ở [`src/types/lms.ts`](src/types/lms.ts).
 - Component đặt phẳng trong `src/components/` (nhóm con: `catalogs/`, `stats/`). Dùng lại `ConfirmDialog`, `SelectField`, `SearchField`, `ActionMenu`, `Tooltip` trước khi viết mới.
 - Style: Tailwind với token màu trong `src/app/globals.css`. Class ghép bằng `cn` từ `src/lib/utils.ts`.
@@ -72,48 +74,29 @@ flowchart LR
 | Lớp khóa | `inactive` / `ended` → `is_locked`: không sửa nội dung, không enroll / điểm danh / tiến độ / đánh giá. |
 | Sĩ số | Theo `min_class_size` / `max_class_size` của lớp, mặc định **5 / 15**. Dưới min chỉ cảnh báo (`below_min_size`); đủ max thì BE chặn enroll (không tính `dropped`). |
 | Mã khi tạo | `code` để trống thì server tự sinh. Lớp: `{course_slug}-{NN}` (cần chọn khóa học). Danh mục: slug từ tên, trùng thì thêm `_n`. |
-| Mã khi cập nhật | Server **bỏ qua** `code` (lớp và danh mục). |
+| Mã khi cập nhật | Sửa được, phải là duy nhất. |
 
 ---
 
 ## 5. Vai trò và quyền
 
-| | Giá trị |
-|---|---|
-| Role | `admin` \| `teacher` (`null` khi pending) |
-| User status | `pending` → `approved` \| `disabled` |
-| Vai trò trong lớp (`lms_class_teachers.role`) | `teacher` \| `ta` |
+- Mỗi người dùng giữ **một vai trò** (`lms_role_id`, `role_detail`). Quyền chỉ đến từ vai trò; không kiểm tra theo tên vai trò.
+- User status: `pending` → `approved` \| `disabled`. Vai trò **trong từng lớp** (`lms_class_teachers.role`): `teacher` \| `ta`, không liên quan phân quyền.
 
-### RBAC
+| Nhóm | Quyền |
+|------|-------|
+| Điểm danh, Tiến độ, Đánh giá | `attendance` / `progress` / `assessments` `.view` `.manage` |
+| Học viên, Danh mục, Người dùng | `students` / `catalogs` / `users` `.view` `.manage` |
+| Lớp học | `classes.view`, `classes.manage`, `classes.viewall` (mọi lớp, học viên, thống kê), `classes.assign` (chọn GV, đổi trạng thái) |
+| Thông báo | `announcements.create`, `announcements.manage` |
+| Khác | `stats.view`, `import.run`, `rbac.manage` |
 
-- Ngoài `role` còn có **role RBAC** (`lms_role_id`, `role_detail`), permission dạng `<resource>.<action>` và menu, quản lý tại `/rbac`.
-- FE kiểm tra bằng `usePermissions()` ([`src/hooks/usePermissions.ts`](src/hooks/usePermissions.ts)): `can("rbac.create")`. Chờ `ready` trước khi redirect. Admin luôn `true`.
-- Hook có cache: gọi `invalidateMeCache()` sau khi đổi quyền hoặc đăng xuất.
+- Nguồn: `PermissionCatalog.php` ở BE. Ai đăng nhập cũng có Tổng quan, đọc thông báo, hồ sơ.
+- Kiểm tra bằng `usePermissions().can(code)` ([`usePermissions.ts`](src/hooks/usePermissions.ts)) hoặc [`IfCan`](src/components/IfCan.tsx). Đổi quyền xong gọi `refreshMe()`; đăng xuất gọi `clearMe()`.
+- Trang cần quyền gì khai báo ở [`page-permissions.ts`](src/lib/page-permissions.ts). [`PageAccess`](src/components/PageAccess.tsx) tự chặn và nêu quyền còn thiếu, trang **không** tự redirect.
+- API trả 403: `GET` thì thay nội dung trang, thao tác ghi thì mở hộp thoại và giữ nguyên form. Vì vậy đừng gọi `GET` phụ mà người xem có thể không có quyền; kiểm tra `can()` trước.
 - Ẩn nút ở FE không thay cho chặn ở BE.
-- Users / import / rbac / duyệt hồ sơ còn yêu cầu `role = admin` ở BE, dù role RBAC có permission. Thống kê chỉ cần `stats.view`; không phải Admin thì chỉ thấy lớp được gán.
-
-### Cờ danh mục (`CatalogPermissions`, cách cũ vẫn hiệu lực)
-
-| Flag | Quyền |
-|------|--------|
-| `manage_programs` | CRUD chương trình |
-| `manage_courses` | CRUD khóa học |
-| `manage_students` | CRUD master HV + thêm HV mới khi enroll |
-| `manage_student_statuses` | CRUD trạng thái HV |
-| `manage_absorption_levels` | CRUD mức tiếp thu |
-| `manage_classes` | Quản lý lớp được gán: sửa metadata, kết thúc lớp (không tạo lớp) |
-
-- BE gộp cờ này với permission của role RBAC.
-- Gán tại [`CatalogPermissionEditor.tsx`](src/components/catalogs/CatalogPermissionEditor.tsx) / `PUT /lms/users/{id}/catalog-permissions`.
-- `manage_classes` **không** mở tab Danh mục ([`catalogTabs.ts`](src/components/catalogs/catalogTabs.ts)).
-
-### Phạm vi
-
-Role seed sẵn: `teacher` (điểm danh / tiến độ / tra cứu) và `catalog_manager` (thêm quản lý lớp, danh mục, HV; có `classes.viewall`, `classes.create`, `classes.delete`).
-
-- **Không phải Admin:** chỉ lớp được gán, trừ khi có `classes.viewall`.
-- **Admin:** mọi lớp; gán GV, đổi status lớp, users, thống kê toàn bộ, import, duyệt hồ sơ, thu hồi thông báo bất kỳ lúc nào.
-- **Tạo lớp:** UI chỉ cho Admin thực hiện; BE chỉ kiểm `classes.create` (xem mục 10).
+- Vai trò có sẵn: `admin` (đủ quyền, khóa), `teacher` (điểm danh, tiến độ, đánh giá, xem học viên, thống kê), `catalog_manager`.
 
 ---
 
@@ -125,8 +108,8 @@ Role seed sẵn: `teacher` (điểm danh / tiến độ / tra cứu) và `catalo
 **Thêm trang mới:**
 1. Tạo trong `src/app/(app)/<route>/page.tsx`.
 2. Thêm vào `matcher` của [`src/middleware.ts`](src/middleware.ts), nếu không trang sẽ không bị chặn đăng nhập.
-3. Thêm menu và permission vào `LmsRbacSeeder.php`.
-4. Icon mới thì thêm vào `ICON_MAP` trong `AppShell.tsx`.
+3. Thêm quyền vào `page-permissions.ts`, và vào `PermissionCatalog.php` + migration ở BE nếu là quyền mới. Thêm menu ở trang Quyền & Vai trò và `LmsRbacSeeder.php`.
+4. Icon mới thì thêm vào [`menu-icons.ts`](src/lib/menu-icons.ts).
 
 ---
 
@@ -142,7 +125,7 @@ Program → Course; StudentStatus (system: `active` / `reserved` / `dropped`); A
 FE: [`/catalogs`](src/app/(app)/catalogs/page.tsx), [`useCatalog.ts`](src/hooks/useCatalog.ts). BE: `CatalogController`.
 
 ### 7.3 Lớp học
-Tạo lớp cần `classes.create`, bắt buộc `teachers[]` ≥ 1. Sửa metadata và `POST .../end` cần `classes.update` + quyền quản lý lớp, trên lớp chưa khóa. Xóa cần `classes.delete`. Chỉ Admin: `PUT .../status`, đổi `teachers`.
+Tạo, sửa, kết thúc, xóa cần `classes.manage`, trên lớp chưa khóa. `PUT .../status` và đổi `teachers` cần `classes.assign`. Lớp luôn có ít nhất 1 giáo viên: có `classes.assign` thì chọn, không thì người tạo tự được gán.
 `days[]` (0–6) sinh buổi điểm danh theo tháng.
 FE: [`/classes`](src/app/(app)/classes/page.tsx), [`/classes/[id]`](src/app/(app)/classes/[id]/page.tsx). BE: `ClassController`, `ClassAccessService`.
 
@@ -167,7 +150,7 @@ FE: [`/assessments`](src/app/(app)/assessments/page.tsx). BE: `AssessmentControl
 FE: [`/dashboard`](src/app/(app)/dashboard/page.tsx), [`/reports`](src/app/(app)/reports/page.tsx), [`/stats`](src/app/(app)/stats/page.tsx). BE: `StatsController`.
 
 ### 7.9 Thông báo
-Gửi, đánh dấu đã đọc, badge chưa đọc. Tác giả thu hồi trong **2 giờ**; Admin mọi lúc.
+Gửi, đánh dấu đã đọc, badge chưa đọc. Tác giả thu hồi trong **2 giờ**; người có `announcements.manage` mọi lúc.
 FE: [`/announcements`](src/app/(app)/announcements/page.tsx). BE: `AnnouncementController`.
 
 ### 7.10 Hồ sơ giáo viên
@@ -175,7 +158,7 @@ Lần đầu sửa thẳng (`direct_edit_used`); từ lần 2 tạo change-reque
 FE: [`/profile`](src/app/(app)/profile/page.tsx), [`/users/[id]`](src/app/(app)/users/[id]/page.tsx). BE: `TeacherProfileController`.
 
 ### 7.11 Users
-Duyệt `pending` + gán role; tạo, vô hiệu, reset mật khẩu; gán cờ danh mục.
+Tạo và duyệt đều chọn vai trò; vô hiệu, reset mật khẩu. Không gán vai trò hay sửa tài khoản có quyền cao hơn mình.
 Không đổi role chính mình; không vô hiệu / xóa **admin cuối cùng**.
 FE: [`/users`](src/app/(app)/users/page.tsx). BE: `UserController`.
 
@@ -184,7 +167,7 @@ FE: [`/users`](src/app/(app)/users/page.tsx). BE: `UserController`.
 FE: [`/import`](src/app/(app)/import/page.tsx). BE: `ImportController`.
 
 ### 7.13 RBAC
-CRUD permission, role, menu.
+Vai trò (bảng quyền, xem trước menu) và menu. Danh sách quyền cố định trong code.
 FE: [`/rbac`](src/app/(app)/rbac/page.tsx). BE: `RbacPermissionController`, `RbacRoleController`, `RbacMenuController`.
 
 ---
@@ -212,6 +195,4 @@ FE: [`/rbac`](src/app/(app)/rbac/page.tsx). BE: `RbacPermissionController`, `Rba
 
 ## 10. Chênh lệch đã biết (chỉ để biết, không tự sửa)
 
-- Form sửa lớp và form sửa danh mục ([`CatalogCrudPanel.tsx`](src/components/catalogs/CatalogCrudPanel.tsx)) cho sửa mã, nhưng server bỏ qua mã khi cập nhật. `docs/USER_GUIDE.md` cũng ghi là sửa được.
-- Role `catalog_manager` có `classes.create` nên BE cho tạo lớp qua API, trong khi `createClassNow` ở FE chặn mọi user không phải Admin.
 - `AppShell.tsx` còn menu dự phòng viết cứng, có thể lệch menu trong DB.

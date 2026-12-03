@@ -18,11 +18,13 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Pagination } from "@/components/Pagination";
 import { StatsFilters } from "@/components/stats/StatsFilters";
 import { usePermissions } from "@/hooks/usePermissions";
 import { lmsApi } from "@/lib/api";
+import { slicePage, type PageState } from "@/lib/pagination";
 import { buildQuery, cn } from "@/lib/utils";
-import type { LmsUser, StatsByTeacher, StatsPayload } from "@/types/lms";
+import type { TeacherOption, StatsByTeacher, StatsPayload } from "@/types/lms";
 
 const StatsCharts = dynamic(
   () => import("@/components/stats/StatsCharts").then((m) => m.StatsCharts),
@@ -113,6 +115,9 @@ function KpiCard({
 }
 
 function TeacherTable({ rows }: { rows: StatsByTeacher[] }) {
+  const [paging, setPaging] = useState<PageState>({ page: 1, limit: 10 });
+  const shown = slicePage(rows, paging);
+
   if (!rows.length) {
     return (
       <div className="rounded-xl bg-surface px-4 py-10 text-center text-sm text-on-surface-variant shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
@@ -135,7 +140,7 @@ function TeacherTable({ rows }: { rows: StatsByTeacher[] }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-surface-low text-foreground">
-            {rows.map((r) => (
+            {shown.rows.map((r) => (
               <tr key={r.teacher_id ?? r.teacher_name}>
                 <td className="px-4 py-3 font-medium">{r.teacher_name}</td>
                 <td className="px-4 py-3 tabular-nums">{r.classes}</td>
@@ -149,6 +154,14 @@ function TeacherTable({ rows }: { rows: StatsByTeacher[] }) {
           </tbody>
         </table>
       </div>
+      <Pagination
+        page={shown.page}
+        limit={paging.limit}
+        total={rows.length}
+        unit="giáo viên"
+        onChange={setPaging}
+        className="border-t border-surface-low px-4 py-3"
+      />
     </div>
   );
 }
@@ -157,12 +170,13 @@ function StatsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [, startTransition] = useTransition();
-  const { isAdmin } = usePermissions();
+  const { can } = usePermissions();
+  const seesAllClasses = can("classes.viewall");
 
   const yearNow = useMemo(() => new Date().getFullYear(), []);
   const yearOptions = useMemo(() => [yearNow - 1, yearNow, yearNow + 1], [yearNow]);
 
-  const [teachers, setTeachers] = useState<LmsUser[]>([]);
+  const [teachers, setTeachers] = useState<TeacherOption[]>([]);
   const [teacherIds, setTeacherIds] = useState<string[]>(() =>
     searchParams.getAll("teacher_ids[]"),
   );
@@ -200,17 +214,13 @@ function StatsContent() {
     void fetchStats(teacherIds, years, months);
   }, []);
 
-  // The teacher list is admin-only: asking for it as anyone else ends on /forbidden.
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!seesAllClasses) return;
     lmsApi
-      .users("?limit=100")
-      .then((res) => {
-        const list = (res.data || []) as LmsUser[];
-        setTeachers(list.filter((u) => u.role === "teacher"));
-      })
+      .teacherOptions()
+      .then((res) => setTeachers(res.data || []))
       .catch(() => setTeachers([]));
-  }, [isAdmin]);
+  }, [seesAllClasses]);
 
   function onToggleTeacher(id: string) {
     setTeacherIds((prev) => toggleValue(prev, id));
@@ -246,7 +256,7 @@ function StatsContent() {
         <div>
           <h1 className="text-2xl font-bold text-primary-dark">Thống kê</h1>
           <p className="text-sm text-on-surface-variant">
-            {isAdmin
+            {seesAllClasses
               ? "Báo cáo lớp và học viên theo giáo viên."
               : "Báo cáo các lớp bạn phụ trách."}{" "}
             Chọn năm/tháng để xem buổi điểm danh.
@@ -255,7 +265,7 @@ function StatsContent() {
       </div>
 
       <StatsFilters
-        showTeachers={isAdmin}
+        showTeachers={seesAllClasses}
         teachers={teachers}
         teacherIds={teacherIds}
         years={years}

@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ProgressAssessTabs } from "@/components/ProgressAssessTabs";
 import { SelectField } from "@/components/SelectField";
 import { useCatalog } from "@/hooks/useCatalog";
+import { usePermissions } from "@/hooks/usePermissions";
 import { lmsApi } from "@/lib/api";
 import { buildQuery, cn, toLocalDateKey } from "@/lib/utils";
 
@@ -84,6 +85,8 @@ function shortDate(iso: string) {
 }
 
 function ProgressContent() {
+  const { can } = usePermissions();
+  const canManage = can("progress.manage");
   const router = useRouter();
   const searchParams = useSearchParams();
   const now = new Date();
@@ -142,7 +145,7 @@ function ProgressContent() {
   }, [absorptionLevels]);
 
   useEffect(() => {
-    lmsApi.classes("?limit=100").then((res) => {
+    lmsApi.classOptions().then((res) => {
       const list = Array.isArray(res.data) ? res.data : [];
       setClasses(list);
       if (!classId && list[0]) setClassId(String(list[0].id));
@@ -521,7 +524,7 @@ function ProgressContent() {
                               "justify-center border border-transparent",
                               isDirty && "ring-2 ring-primary/35",
                             )}
-                            disabled={data.class?.is_locked}
+                            disabled={!canManage || data.class?.is_locked}
                             value={homework}
                             options={HW_SELECT_OPTIONS}
                             onChange={(to) =>
@@ -543,7 +546,7 @@ function ProgressContent() {
                               "justify-center border border-transparent bg-surface-low",
                               isDirty && "ring-2 ring-primary/35",
                             )}
-                            disabled={data.class?.is_locked}
+                            disabled={!canManage || data.class?.is_locked}
                             value={absorption}
                             options={absorptionOptions}
                             onChange={(to) =>

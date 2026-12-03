@@ -66,9 +66,11 @@ export default function ClassDetailPage() {
   const params = useParams();
   const router = useRouter();
   const id = params.id as string;
-  const { can, isAdmin } = usePermissions();
-  const canCreateStudents = can("students.create");
-  const canUpdateClasses = can("classes.update");
+  const { can } = usePermissions();
+  const canCreateStudents = can("students.manage");
+  const canUpdateClasses = can("classes.manage");
+  const canAssignClasses = can("classes.assign");
+  const canListStudents = can("students.view") || can("assessments.view");
   const [data, setData] = useState<any>(null);
   const [missing, setMissing] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
@@ -102,11 +104,12 @@ export default function ClassDetailPage() {
   }, [id]);
 
   useEffect(() => {
+    if (!canListStudents) return;
     const qs = deferredQuery
       ? `?q=${encodeURIComponent(deferredQuery)}&limit=20`
       : "?limit=20";
     lmsApi.students(qs).then((res) => setMasters(res.data || [])).catch(() => {});
-  }, [deferredQuery]);
+  }, [deferredQuery, canListStudents]);
 
   const teacherLine = useMemo(() => {
     const teachers = Array.isArray(data?.teachers) ? data.teachers : [];
@@ -448,7 +451,7 @@ export default function ClassDetailPage() {
             </button>
           </Tooltip>
         ) : null}
-        {isAdmin && data.is_locked ? (
+        {canAssignClasses && data.is_locked ? (
           <span className="text-xs text-on-surface-variant">
             Lớp đã khóa — mở lại từ danh sách lớp nếu cần.
           </span>

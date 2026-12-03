@@ -16,7 +16,7 @@ import { TestLink } from "@/components/TestLink";
 import { SelectField } from "@/components/SelectField";
 import { avatarSrc } from "@/lib/avatar";
 import type {
-  LmsClass,
+  ClassOption,
   StudentAssessmentItem,
   StudentOverview,
 } from "@/types/lms";
@@ -36,7 +36,7 @@ function formatDate(iso: string | null | undefined): string {
 
 type Props = {
   data: StudentOverview;
-  classes: LmsClass[];
+  classes: ClassOption[];
   filterClassId: string;
   filterYear: number;
   filterMonth: string;

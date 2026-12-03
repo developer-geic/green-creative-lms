@@ -1,8 +1,7 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, Suspense, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { useSession } from "next-auth/react";
+import { useSearchParams } from "next/navigation";
+import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Download,
@@ -18,15 +17,19 @@ import {
 import { toast } from "sonner";
 import { ActionMenu, type ActionMenuEntry } from "@/components/ActionMenu";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Pagination } from "@/components/Pagination";
 import { SearchField } from "@/components/SearchField";
 import { SelectField } from "@/components/SelectField";
 import { TimeRangeField } from "@/components/TimeRangeField";
 import { formatClassDays, isDaysOnlyText } from "@/lib/class-days";
 import { useCatalog } from "@/hooks/useCatalog";
+import { usePagedList } from "@/hooks/usePagedList";
 import { usePermissions } from "@/hooks/usePermissions";
 import { lmsApi } from "@/lib/api";
-import { buildQuery, cn } from "@/lib/utils";
-import type { LmsClass, LmsUser } from "@/types/lms";
+import type { PageMeta } from "@/lib/pagination";
+import { matchesSearch } from "@/lib/search-text";
+import { cn } from "@/lib/utils";
+import type { ClassSummary, LmsClass, TeacherOption } from "@/types/lms";
 
 const STATUS_LABELS: Record<string, string> = {
   active: "Đang học",
@@ -130,22 +133,20 @@ function ProgramBadge({
 }
 
 function ClassesContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const { status: sessionStatus } = useSession();
-  const { can, ready: permsReady, isAdmin } = usePermissions();
-  const [, startTransition] = useTransition();
+  const { can } = usePermissions();
+  const { items, meta, total, paging, loading, load: loadList, reload, goTo, topRef } = usePagedList<
+    LmsClass,
+    PageMeta & { summary: ClassSummary }
+  >("/classes", lmsApi.classes);
+  const summary = meta?.summary;
 
-  const canViewClasses = can("classes.view");
-  const canCreateClasses = can("classes.create");
-  const canUpdateClasses = can("classes.update");
-  const canDeleteClasses = can("classes.delete");
+  const canManage = can("classes.manage");
+  const canAssign = can("classes.assign");
+  const canPickTeachers = canAssign || can("classes.viewall");
 
-  const [accessChecked, setAccessChecked] = useState(false);
-  const [teacherOptions, setTeacherOptions] = useState<LmsUser[]>([]);
-  const [items, setItems] = useState<LmsClass[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [teacherOptions, setTeacherOptions] = useState<TeacherOption[]>([]);
+  const [teacherQuery, setTeacherQuery] = useState("");
   const pendingEditId = useRef(searchParams.get("edit"));
   const [q, setQ] = useState(searchParams.get("q") || "");
   const [filterProgramId, setFilterProgramId] = useState(searchParams.get("program_id") || "");
@@ -178,6 +179,12 @@ function ClassesContent() {
     end_date: "",
   });
 
+  // People already chosen stay in view, first, whatever is typed.
+  const chosenIds = new Set(form.teachers.map((x) => x.lms_user_id));
+  const shownTeachers = teacherOptions
+    .filter((x) => chosenIds.has(x.id) || matchesSearch(`${x.name || ""} ${x.email}`, teacherQuery))
+    .sort((a, b) => Number(chosenIds.has(b.id)) - Number(chosenIds.has(a.id)));
+
   const modalOpen = showCreate || editing != null;
   const emptyForm = {
     code: "",
@@ -201,100 +208,40 @@ function ClassesContent() {
     return allCourses.filter((c) => String(c.program_id) === form.program_id);
   }, [allCourses, form.program_id]);
 
-  const counts = useMemo(() => {
-    const all = items.length;
-    const active = items.filter((c) => c.status === "active").length;
-    const inactive = items.filter((c) => c.status === "inactive").length;
-    const ended = items.filter((c) => c.status === "ended").length;
-    const operating = items.filter((c) => c.status === "active");
-    const studentSum = operating.reduce((s, c) => s + (c.active_student_count || 0), 0);
-    const fillRates = operating
-      .map((c) => {
-        const max = c.max_class_size || 15;
-        return max > 0 ? ((c.active_student_count || 0) / max) * 100 : 0;
-      })
-      .filter((n) => !Number.isNaN(n));
-    const avgFill =
-      fillRates.length > 0
-        ? Math.round((fillRates.reduce((a, b) => a + b, 0) / fillRates.length) * 10) / 10
-        : 0;
-    return { all, active, inactive, ended, studentSum, avgFill };
-  }, [items]);
-
   useEffect(() => {
-    if (sessionStatus === "loading" || !permsReady) return;
-    if (!canViewClasses) {
-      toast.error("Bạn không có quyền xem lớp học");
-      router.replace("/");
-      return;
-    }
-    setAccessChecked(true);
-    if (!isAdmin) {
-      setTeacherOptions([]);
-      return;
-    }
+    if (!canPickTeachers) return;
     lmsApi
-      .users("?role=teacher&status=approved&limit=100")
-      .then((usersRes) => {
-        setTeacherOptions(Array.isArray(usersRes.data) ? usersRes.data : []);
-      })
+      .teacherOptions()
+      .then((res) => setTeacherOptions(res.data || []))
       .catch(() => setTeacherOptions([]));
-  }, [
-    sessionStatus,
-    permsReady,
-    canViewClasses,
-    isAdmin,
-    router,
-  ]);
+  }, [canPickTeachers]);
 
-  function fetchClasses(params: {
-    q: string;
-    status: string[];
-    program_id: string;
-    teacher_id: string;
-  }) {
-    const query = buildQuery({
-      q: params.q,
-      status: params.status,
-      program_id: params.program_id || undefined,
-      teacher_ids: params.teacher_id ? [params.teacher_id] : undefined,
-    });
-    router.replace(`/classes${query}`);
-    setLoading(true);
-    lmsApi
-      .classes(query)
-      .then((res) => {
-        startTransition(() => {
-          setItems(Array.isArray(res.data) ? res.data : []);
-          const metaTotal = res.meta?.total;
-          setTotalCount(typeof metaTotal === "number" ? metaTotal : Array.isArray(res.data) ? res.data.length : 0);
-          setLoading(false);
-        });
-      })
-      .catch((e) => {
-        toast.error(e.message);
-        setLoading(false);
-      });
+  function fetchClasses(
+    params: { q: string; status: string[]; program_id: string; teacher_id: string },
+    at?: typeof paging,
+  ) {
+    void loadList(
+      {
+        q: params.q.trim(),
+        status: params.status,
+        program_id: params.program_id,
+        teacher_ids: params.teacher_id ? [params.teacher_id] : [],
+      },
+      at,
+    );
   }
 
-  function load() {
-    fetchClasses({
-      q,
-      status: statuses,
-      program_id: filterProgramId,
-      teacher_id: filterTeacherId,
-    });
+  function search(at?: typeof paging) {
+    fetchClasses({ q, status: statuses, program_id: filterProgramId, teacher_id: filterTeacherId }, at);
   }
 
   useEffect(() => {
-    if (!accessChecked) return;
-    load();
-     
-  }, [accessChecked]);
+    search(paging);
+  }, []);
 
   useEffect(() => {
     const editId = pendingEditId.current;
-    if (!editId || !accessChecked || !canUpdateClasses || loading) return;
+    if (!editId || !canManage || loading) return;
 
     const fromList = items.find((c) => String(c.id) === editId);
     if (fromList) {
@@ -311,7 +258,7 @@ function ClassesContent() {
       })
       .catch(() => {});
      
-  }, [accessChecked, canUpdateClasses, items, loading]);
+  }, [canManage, items, loading]);
 
   function clearFilters() {
     setQ("");
@@ -362,17 +309,18 @@ function ClassesContent() {
     setShowCreate(false);
     setEditing(null);
     setForm(emptyForm);
+    setTeacherQuery("");
   }
 
   function openCreate() {
-    if (!canCreateClasses) return;
+    if (!canManage) return;
     setEditing(null);
     setForm(emptyForm);
     setShowCreate(true);
   }
 
   function openEdit(c: LmsClass) {
-    if (c.is_locked || !canUpdateClasses) return;
+    if (c.is_locked || !canManage) return;
     setShowCreate(false);
     setEditing(c);
     setForm({
@@ -428,7 +376,7 @@ function ClassesContent() {
     };
     const code = form.code.trim();
     if (code) body.code = code;
-    if (isAdmin) {
+    if (canAssign) {
       body.teachers = form.teachers;
     }
     return body;
@@ -439,12 +387,12 @@ function ClassesContent() {
   }
 
   async function createClassNow() {
-    if (!isAdmin) return;
+    if (!canManage) return;
     if (!form.course_id) {
       toast.error("Chọn khóa học");
       return;
     }
-    if (!form.teachers.length) {
+    if (canAssign && !form.teachers.length) {
       toast.error("Chọn ít nhất một giáo viên phụ trách lớp");
       return;
     }
@@ -466,7 +414,7 @@ function ClassesContent() {
       await lmsApi.createClass(buildClassBody());
       toast.success("Đã tạo lớp");
       closeModal();
-      load();
+      void reload();
     } catch (err: unknown) {
       const msg =
         typeof err === "object" && err && "message" in err && typeof (err as { message: unknown }).message === "string"
@@ -483,7 +431,7 @@ function ClassesContent() {
       return;
     }
     if (editing) {
-      if (isAdmin && !form.teachers.length) {
+      if (canAssign && !form.teachers.length) {
         toast.error("Chọn ít nhất một giáo viên phụ trách lớp");
         return;
       }
@@ -565,7 +513,7 @@ function ClassesContent() {
           break;
       }
       setPendingAction(null);
-      load();
+      void reload();
     } catch (err: unknown) {
       const msg =
         typeof err === "object" && err && "message" in err && typeof (err as { message: unknown }).message === "string"
@@ -575,16 +523,6 @@ function ClassesContent() {
     } finally {
       setActionPending(false);
     }
-  }
-
-  if (!accessChecked || !canViewClasses) {
-    return (
-      <div className="flex w-full flex-col gap-6">
-        <div className="h-10 w-72 animate-pulse rounded-lg bg-surface-low" />
-        <div className="h-40 animate-pulse rounded-xl bg-surface-low" />
-        <div className="h-64 animate-pulse rounded-xl bg-surface-low" />
-      </div>
-    );
   }
 
   return (
@@ -605,7 +543,7 @@ function ClassesContent() {
             <Download className="h-4 w-4" />
             Xuất Excel
           </button>
-          {canCreateClasses ? (
+          {canManage ? (
             <button
               type="button"
               className="btn btn-primary w-full sm:w-auto"
@@ -622,7 +560,7 @@ function ClassesContent() {
         <div className="card flex items-center justify-between !p-4">
           <div className="flex flex-col">
             <span className="text-xs text-on-surface-variant">Tổng số lớp (kết quả lọc)</span>
-            <span className="mt-1 text-2xl font-semibold text-foreground">{counts.all}</span>
+            <span className="mt-1 text-2xl font-semibold text-foreground">{summary?.total ?? "—"}</span>
             <span className="mt-1 flex items-center gap-0.5 text-[11px] font-semibold text-primary">
               <TrendingUp className="h-3.5 w-3.5" /> Theo bộ lọc hiện tại
             </span>
@@ -634,9 +572,9 @@ function ClassesContent() {
         <div className="card flex items-center justify-between !p-4">
           <div className="flex flex-col">
             <span className="text-xs text-on-surface-variant">Lớp đang vận hành</span>
-            <span className="mt-1 text-2xl font-semibold text-primary">{counts.active}</span>
+            <span className="mt-1 text-2xl font-semibold text-primary">{summary?.active ?? "—"}</span>
             <span className="mt-1 text-[11px] text-on-surface-variant">
-              {counts.studentSum} học viên hoạt động
+              {summary?.students ?? "—"} học viên hoạt động
             </span>
           </div>
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-soft text-primary-dark">
@@ -646,7 +584,7 @@ function ClassesContent() {
         <div className="card flex items-center justify-between !p-4">
           <div className="flex flex-col">
             <span className="text-xs text-on-surface-variant">Tỷ lệ lấp đầy TB</span>
-            <span className="mt-1 text-2xl font-semibold text-foreground">{counts.avgFill}%</span>
+            <span className="mt-1 text-2xl font-semibold text-foreground">{summary ? `${summary.average_fill}%` : "—"}</span>
             <span className="mt-1 text-[11px] font-semibold text-primary">Theo sĩ số tối đa từng lớp</span>
           </div>
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-surface-low text-secondary">
@@ -656,7 +594,7 @@ function ClassesContent() {
         <div className="card flex items-center justify-between !p-4">
           <div className="flex flex-col">
             <span className="text-xs text-on-surface-variant">Lớp đã kết thúc</span>
-            <span className="mt-1 text-2xl font-semibold text-on-surface-variant">{counts.ended}</span>
+            <span className="mt-1 text-2xl font-semibold text-on-surface-variant">{summary?.ended ?? "—"}</span>
             <span className="mt-1 text-[11px] text-secondary">Đã chốt sổ đánh giá</span>
           </div>
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-surface-low text-secondary">
@@ -673,7 +611,7 @@ function ClassesContent() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") load();
+              if (e.key === "Enter") search();
             }}
             placeholder="Tìm mã lớp, khóa học..."
             type="text"
@@ -689,7 +627,7 @@ function ClassesContent() {
             ]}
             onChange={applyProgramFilter}
           />
-          {isAdmin ? (
+          {canPickTeachers ? (
             <SelectField
               className="min-w-[10rem] flex-1 basis-[10rem] sm:flex-none sm:w-44"
               aria-label="Lọc theo giáo viên"
@@ -720,13 +658,16 @@ function ClassesContent() {
             Xóa lọc
           </button>
           <span className="shrink-0 text-xs font-semibold text-on-surface-variant whitespace-nowrap">
-            {loading ? "…" : `${totalCount} lớp`}
+            {meta ? `${total} lớp` : "…"}
           </span>
         </div>
       </div>
 
-      <div className="flex flex-col overflow-hidden rounded-xl bg-surface shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
-        <div className="overflow-x-auto">
+      <div
+        ref={topRef}
+        className="flex scroll-mt-20 flex-col overflow-hidden rounded-xl bg-surface shadow-[0_1px_8px_rgba(0,0,0,0.04)]"
+      >
+        <div className={cn("overflow-x-auto transition-opacity", loading && "opacity-50")} aria-busy={loading}>
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-border bg-surface-low text-xs font-semibold text-on-surface-variant">
@@ -769,7 +710,7 @@ function ClassesContent() {
                   href: `/classes/${c.id}`,
                   icon: <Eye className="h-4 w-4" />,
                 });
-                if (!c.is_locked && canUpdateClasses) {
+                if (!c.is_locked && canManage) {
                   actionItems.push({
                     key: "edit",
                     label: "Chỉnh sửa lớp",
@@ -777,7 +718,7 @@ function ClassesContent() {
                     onClick: () => openEdit(c),
                   });
                 }
-                if (isAdmin) {
+                if (canAssign) {
                   actionItems.push({ type: "divider", key: "div-status" });
                   for (const opt of STATUS_OPTIONS) {
                     const isCurrent = opt.value === c.status;
@@ -796,8 +737,8 @@ function ClassesContent() {
                     });
                   }
                 }
-                const canEnd = !c.is_locked && canUpdateClasses;
-                const canDelete = canDeleteClasses && !c.is_locked;
+                const canEnd = !c.is_locked && canManage;
+                const canDelete = canEnd;
                 if (canEnd || canDelete) {
                   actionItems.push({ type: "divider", key: "div-danger" });
                 }
@@ -917,11 +858,18 @@ function ClassesContent() {
             </tbody>
           </table>
         </div>
-        <div className="flex items-center justify-between gap-2 bg-surface-low/40 p-4">
-          <span className="text-xs text-on-surface-variant">
-            {loading ? "Đang tải..." : `Hiển thị ${items.length} / ${totalCount} lớp học`}
-          </span>
-        </div>
+        {!loading && !items.length ? (
+          <p className="px-4 py-10 text-center text-sm text-on-surface-variant">
+            Không có lớp nào khớp bộ lọc.
+          </p>
+        ) : null}
+        <Pagination
+          {...paging}
+          total={total}
+          unit="lớp"
+          onChange={goTo}
+          className="border-t border-surface-low px-4 py-3"
+        />
       </div>
 
       {modalOpen ? (
@@ -942,10 +890,12 @@ function ClassesContent() {
                   </h3>
                   <span className="text-xs text-on-surface-variant">
                     {editing
-                      ? isAdmin
+                      ? canAssign
                         ? "Cập nhật lịch, phòng học và giáo viên phụ trách"
                         : "Cập nhật chương trình, lịch và phòng học"
-                      : "Khởi tạo lớp và gán giáo viên phụ trách"}
+                      : canAssign
+                        ? "Khởi tạo lớp và gán giáo viên phụ trách"
+                        : "Bạn sẽ được gán làm giáo viên phụ trách"}
                   </span>
                 </div>
               </div>
@@ -1119,7 +1069,7 @@ function ClassesContent() {
                   />
                 </div>
               </div>
-              {isAdmin ? (
+              {canAssign ? (
                 <div className="flex flex-col gap-2">
                   <label className="text-xs font-semibold text-foreground">
                     Giáo viên / Trợ giảng <span className="text-danger">*</span>
@@ -1129,8 +1079,22 @@ function ClassesContent() {
                       Chưa có giáo viên đã duyệt để gán.
                     </p>
                   ) : (
+                    <>
+                    {teacherOptions.length > 8 ? (
+                      <SearchField
+                        type="text"
+                        className="w-full"
+                        placeholder="Tìm giáo viên"
+                        aria-label="Tìm giáo viên"
+                        value={teacherQuery}
+                        onChange={(e) => setTeacherQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.preventDefault();
+                        }}
+                      />
+                    ) : null}
                     <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-lg border border-border bg-surface-low/40 p-2">
-                      {teacherOptions.map((t) => {
+                      {shownTeachers.map((t) => {
                         const assignment = form.teachers.find((x) => x.lms_user_id === t.id);
                         const checked = !!assignment;
                         return (
@@ -1162,6 +1126,7 @@ function ClassesContent() {
                         );
                       })}
                     </div>
+                    </>
                   )}
                 </div>
               ) : null}

@@ -21,14 +21,16 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Pagination } from "@/components/Pagination";
 import { SearchField } from "@/components/SearchField";
 import { SelectField } from "@/components/SelectField";
 import { useCatalog } from "@/hooks/useCatalog";
+import { usePagedList } from "@/hooks/usePagedList";
 import { usePermissions } from "@/hooks/usePermissions";
 import { lmsApi } from "@/lib/api";
 import { avatarSrc } from "@/lib/avatar";
-import { buildQuery } from "@/lib/utils";
-import type { LmsClass, LmsStudent, StudentOverview } from "@/types/lms";
+import { buildQuery, cn } from "@/lib/utils";
+import type { ClassOption, LmsStudent, StudentOverview } from "@/types/lms";
 import { LookupOverview } from "./LookupOverview";
 import {
   EMPTY_STUDENT_FORM,
@@ -70,17 +72,17 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
-function enrollableClasses(classes: LmsClass[], student: LmsStudent | null): LmsClass[] {
+function enrollableClasses(classes: ClassOption[], student: LmsStudent | null): ClassOption[] {
   const enrolled = new Set((student?.enrollments || []).map((e) => e.class_id));
   return classes.filter((c) => !c.is_locked && !enrolled.has(c.id));
 }
 
-function classEditable(classes: LmsClass[], classId: number): boolean {
+function classEditable(classes: ClassOption[], classId: number): boolean {
   const c = classes.find((x) => x.id === classId);
   return !!c && !c.is_locked;
 }
 
-function classLabel(c: LmsClass): string {
+function classLabel(c: ClassOption): string {
   const bits = [c.code];
   if (c.course) bits.push(c.course);
   if (c.time) bits.push(c.time);
@@ -164,7 +166,7 @@ function EnrollmentSection({
   onChanged,
 }: {
   student: LmsStudent;
-  classes: LmsClass[];
+  classes: ClassOption[];
   statuses: Array<{ code: string; name: string }>;
   canEnroll: boolean;
   onChanged: () => void;
@@ -342,7 +344,7 @@ function StudentFormModal({
   pending: boolean;
   form: StudentForm;
   avatarPreview: string | null;
-  classes: LmsClass[];
+  classes: ClassOption[];
   statuses: Array<{ code: string; name: string }>;
   canEnroll: boolean;
   enrollClassId: string;
@@ -609,16 +611,14 @@ function StudentFormModal({
 function StudentsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { can, isAdmin } = usePermissions();
-  const canCreateStudents = can("students.create");
-  const canUpdateStudents = can("students.update");
-  const canDeleteStudents = can("students.delete");
+  const { can } = usePermissions();
+  const canManageStudents = can("students.manage");
   const [pending, startTransition] = useTransition();
   const now = new Date();
 
-  const [classes, setClasses] = useState<LmsClass[]>([]);
-  const [items, setItems] = useState<LmsStudent[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [classes, setClasses] = useState<ClassOption[]>([]);
+  const { items, total, paging, loading, load: loadList, reload, goTo, topRef } =
+    usePagedList<LmsStudent>("/students", lmsApi.students);
 
   const [listQ, setListQ] = useState(
     searchParams.get("student_id") ? "" : searchParams.get("q") || "",
@@ -637,7 +637,6 @@ function StudentsContent() {
   const [filterMonth, setFilterMonth] = useState(searchParams.get("month") || "");
   const [overview, setOverview] = useState<StudentOverview | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [headerAutoOpened, setHeaderAutoOpened] = useState(false);
 
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<LmsStudent | null>(null);
@@ -652,33 +651,17 @@ function StudentsContent() {
     [statusItems],
   );
 
-  const canEnroll = isAdmin || classes.some((c) => !c.is_locked);
+  const canEnroll = classes.some((c) => !c.is_locked);
   const modalOpen = showCreate || editing != null;
   const detailMode = Boolean(studentId);
 
-  function loadStudents(nextQ = listQ, nextClassId = listClassId) {
-    const query = buildQuery({ q: nextQ || undefined, class_id: nextClassId || undefined });
-    if (!detailMode) {
-      router.replace(`/students${query}`);
-    }
-    setLoading(true);
-    return lmsApi
-      .students(query)
-      .then((res) => {
-        const list: LmsStudent[] = res.data || [];
-        setItems(list);
-        return list;
-      })
-      .catch((e) => {
-        toast.error(e.message);
-        return [] as LmsStudent[];
-      })
-      .finally(() => setLoading(false));
+  function searchStudents(at?: typeof paging) {
+    return loadList({ q: listQ.trim(), class_id: listClassId }, at);
   }
 
   useEffect(() => {
     lmsApi
-      .classes("?limit=100")
+      .classOptions()
       .then((classesRes) => {
         setClasses(classesRes.data || []);
       })
@@ -687,28 +670,11 @@ function StudentsContent() {
 
   useEffect(() => {
     if (detailMode) return;
-    loadStudents();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Header search: /students?q=... without student_id → list; auto-open if exactly 1 match
-  useEffect(() => {
-    if (detailMode || headerAutoOpened) return;
-    const initialQ = searchParams.get("q");
-    if (!initialQ?.trim()) return;
-    lmsApi
-      .students(buildQuery({ q: initialQ.trim(), limit: 20 }))
-      .then((res) => {
-        const list: LmsStudent[] = res.data || [];
-        setItems(list);
-        setLoading(false);
-        if (list.length === 1) {
-          setHeaderAutoOpened(true);
-          openDetail(list[0], { fromHeader: true });
-        }
-      })
-      .catch((e) => toast.error(e.message));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Header search lands on /students?q=…; a single match opens straight away.
+    const fromSearch = Boolean(searchParams.get("q")?.trim());
+    void searchStudents(paging).then((res) => {
+      if (fromSearch && res?.meta?.total === 1 && res.data?.[0]) openDetail(res.data[0]);
+    });
   }, []);
 
   function syncDetailUrl(next: {
@@ -761,14 +727,14 @@ function StudentsContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [studentId, filterClassId, filterYear, filterMonth]);
 
-  function openDetail(s: LmsStudent, opts?: { fromHeader?: boolean }) {
+  function openDetail(s: LmsStudent) {
     const firstClass = s.enrollments?.[0]?.class_id;
     const classId = firstClass ? String(firstClass) : "";
     setStudentId(String(s.id));
     setFilterClassId(classId);
     syncDetailUrl({
       studentId: String(s.id),
-      q: opts?.fromHeader ? s.full_name : s.full_name,
+      q: s.full_name,
       classId,
     });
   }
@@ -777,12 +743,7 @@ function StudentsContent() {
     setStudentId("");
     setOverview(null);
     setFilterClassId("");
-    const query = buildQuery({
-      q: listQ || undefined,
-      class_id: listClassId || undefined,
-    });
-    router.replace(`/students${query}`);
-    loadStudents();
+    void searchStudents(paging);
   }
 
   function resetAvatarState() {
@@ -837,7 +798,7 @@ function StudentsContent() {
           toast.success("Đã cập nhật học viên");
           closeModal();
           if (studentId) loadOverview(String(editing.id));
-          else loadStudents();
+          else void reload();
         } else {
           const res = await lmsApi.createStudent(body);
           const created = res.data;
@@ -863,7 +824,7 @@ function StudentsContent() {
             toast.success("Đã thêm học viên");
           }
           closeModal();
-          loadStudents();
+          void searchStudents();
         }
       } catch (err: unknown) {
         toast.error(err instanceof Error ? err.message : "Không lưu được học viên");
@@ -879,7 +840,7 @@ function StudentsContent() {
         toast.success("Đã xóa học viên");
         if (editing?.id === student.id) closeModal();
         if (String(student.id) === studentId) backToList();
-        else loadStudents();
+        else void reload();
       } catch (err: unknown) {
         toast.error(err instanceof Error ? err.message : "Không xóa được học viên");
       }
@@ -913,7 +874,7 @@ function StudentsContent() {
             filterClassId={filterClassId}
             filterYear={filterYear}
             filterMonth={filterMonth}
-            canEdit={canUpdateStudents}
+            canEdit={canManageStudents}
             onFilterClass={(v) => {
               setFilterClassId(v);
               syncDetailUrl({ classId: v, q: overview.student.full_name });
@@ -963,7 +924,7 @@ function StudentsContent() {
             Danh sách học viên. Bấm Chi tiết để xem toàn bộ hồ sơ và quá trình học.
           </p>
         </div>
-        {canCreateStudents ? (
+        {canManageStudents ? (
           <button type="button" className="btn btn-primary w-full sm:w-auto" onClick={openCreate}>
             <Plus className="h-4 w-4" />
             Thêm học viên
@@ -978,31 +939,33 @@ function StudentsContent() {
           placeholder="Tìm tên..."
           value={listQ}
           onChange={(e) => setListQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void searchStudents();
+          }}
           type="text"
         />
-        <select
-          className="input w-full sm:max-w-xs"
+        <SelectField
+          aria-label="Lọc theo lớp"
+          className="w-full sm:w-64"
           value={listClassId}
-          onChange={(e) => setListClassId(e.target.value)}
-        >
-          <option value="">Tất cả lớp</option>
-          {classes.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.code}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "", label: "Tất cả lớp" },
+            ...classes.map((c) => ({ value: String(c.id), label: c.code })),
+          ]}
+          onChange={setListClassId}
+        />
         <button
           type="button"
           className="btn btn-primary w-full sm:w-auto"
-          onClick={() => loadStudents()}
+          onClick={() => void searchStudents()}
         >
           Lọc
         </button>
       </div>
 
-      <div className="card overflow-x-auto">
-        {loading ? (
+      <div ref={topRef} className="card scroll-mt-20">
+        <div className={cn("overflow-x-auto transition-opacity", loading && "opacity-50")} aria-busy={loading}>
+        {loading && !items.length ? (
           <div className="space-y-2 py-2">
             {Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className="h-8 animate-pulse rounded bg-muted" />
@@ -1060,9 +1023,9 @@ function StudentsContent() {
                           <Eye className="h-4 w-4" />
                           <span className="hidden sm:inline">Chi tiết</span>
                         </button>
-                        {canUpdateStudents || canDeleteStudents ? (
+                        {canManageStudents ? (
                           <>
-                            {canUpdateStudents ? (
+                            {canManageStudents ? (
                             <button
                               type="button"
                               className="rounded-md p-1.5 text-on-surface-variant transition-colors hover:bg-surface-low hover:text-foreground"
@@ -1072,7 +1035,7 @@ function StudentsContent() {
                               <Pencil className="h-4 w-4" />
                             </button>
                             ) : null}
-                            {canDeleteStudents ? (
+                            {canManageStudents ? (
                             <button
                               type="button"
                               className="rounded-md p-1.5 text-danger transition-colors hover:bg-danger-container"
@@ -1095,6 +1058,8 @@ function StudentsContent() {
         {!loading && !items.length ? (
           <p className="py-6 text-center text-sm text-slate-500">Không có học viên.</p>
         ) : null}
+        </div>
+        <Pagination {...paging} total={total} unit="học viên" onChange={goTo} className="pt-4" />
       </div>
 
       {modalOpen ? (
@@ -1112,7 +1077,7 @@ function StudentsContent() {
           onAvatarPick={onAvatarPick}
           onClose={closeModal}
           onSubmit={saveStudent}
-          onEnrollmentChanged={() => loadStudents()}
+          onEnrollmentChanged={() => void reload()}
         />
       ) : null}
     </div>

@@ -1,19 +1,12 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { CatalogTabNav } from "@/components/catalogs/CatalogTabNav";
-import {
-  canAccessCatalogs,
-  catalogActionCodes,
-  catalogTabsForPermissions,
-  type CatalogTab,
-} from "@/components/catalogs/catalogTabs";
+import { CATALOG_TABS, type CatalogTab } from "@/components/catalogs/catalogTabs";
 import { useCatalog } from "@/hooks/useCatalog";
 import { usePermissions } from "@/hooks/usePermissions";
-import type { CatalogPermissions } from "@/types/lms";
 
 const CatalogCrudPanel = dynamic(
   () =>
@@ -32,75 +25,34 @@ function PanelSkeleton() {
 }
 
 function CatalogsContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const { can, ready: permsReady, isAdmin } = usePermissions();
-  const [perms, setPerms] = useState<CatalogPermissions | null>(null);
-  const [ready, setReady] = useState(false);
+  const { can } = usePermissions();
+  const canManage = can("catalogs.manage");
 
-  useEffect(() => {
-    if (!permsReady) return;
-    import("@/lib/api").then(({ lmsApi }) =>
-      lmsApi
-        .me()
-        .then((me) => {
-          const flags = me.data?.user?.catalog_permissions || null;
-          setPerms(flags);
-          setReady(true);
-          if (!canAccessCatalogs(isAdmin, flags, can)) {
-            toast.error("Bạn không có quyền quản lý danh mục");
-            router.replace("/dashboard");
-          }
-        })
-        .catch((e) => {
-          toast.error(e.message);
-          setReady(true);
-        }),
-    );
-  }, [permsReady, isAdmin, router, can]);
-
-  const tabs = useMemo(
-    () => catalogTabsForPermissions(isAdmin, perms, can),
-    [isAdmin, perms, can],
-  );
-
-  const tabParam = searchParams.get("tab") as CatalogTab | null;
-  const active: CatalogTab =
-    tabParam && tabs.some((t) => t.id === tabParam)
-      ? tabParam
-      : tabs[0]?.id || "programs";
-
-  const actions = catalogActionCodes(active);
+  const tabParam = searchParams.get("tab");
+  const active: CatalogTab = CATALOG_TABS.find((tab) => tab.id === tabParam)?.id ?? "programs";
 
   const programs = useCatalog("programs", {
     includeInactive: true,
-    enabled: ready && (active === "programs" || active === "courses"),
+    enabled: active === "programs" || active === "courses",
   });
   const courses = useCatalog("courses", {
     includeInactive: true,
-    enabled: ready && active === "courses",
+    enabled: active === "courses",
   });
   const statuses = useCatalog("student-statuses", {
     includeInactive: true,
-    enabled: ready && active === "statuses",
+    enabled: active === "statuses",
   });
   const absorption = useCatalog("absorption-levels", {
     includeInactive: true,
-    enabled: ready && active === "absorption",
+    enabled: active === "absorption",
   });
 
-  if (!ready) {
-    return <PanelSkeleton />;
-  }
-
-  if (!tabs.length) {
-    return <p className="text-sm text-slate-500">Không có quyền truy cập danh mục.</p>;
-  }
-
   const panelProps = {
-    canCreate: can(actions.create),
-    canUpdate: can(actions.update),
-    canDelete: can(actions.delete),
+    canCreate: canManage,
+    canUpdate: canManage,
+    canDelete: canManage,
   };
 
   return (
@@ -112,7 +64,7 @@ function CatalogsContent() {
         </p>
       </div>
 
-      <CatalogTabNav active={active} tabs={tabs} />
+      <CatalogTabNav active={active} tabs={CATALOG_TABS} />
 
       {active === "programs" && (
         <CatalogCrudPanel

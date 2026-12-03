@@ -1,11 +1,5 @@
-export type CatalogPermissions = {
-  manage_programs: boolean;
-  manage_courses: boolean;
-  manage_students: boolean;
-  manage_student_statuses: boolean;
-  manage_absorption_levels: boolean;
-  manage_classes: boolean;
-};
+/** A permission as shown to people. */
+export type PermissionInfo = { code: string; name: string; group: string };
 
 export type LmsUser = {
   id: number;
@@ -13,13 +7,28 @@ export type LmsUser = {
   name?: string | null;
   avatar?: string | null;
   phone?: string | null;
-  role: "admin" | "teacher" | null;
   lms_role_id?: number | null;
   role_detail?: { id: number; code: string; name: string } | null;
   status: "pending" | "approved" | "disabled";
-  catalog_permissions?: CatalogPermissions;
   permissions?: string[];
 };
+
+/** A class as offered in a picker. */
+export type ClassOption = Pick<
+  LmsClass,
+  "id" | "code" | "course" | "schedule" | "time" | "room" | "status" | "is_locked"
+>;
+
+/** Totals over every class the filters match, not just the page shown. */
+export type ClassSummary = {
+  total: number;
+  active: number;
+  ended: number;
+  students: number;
+  average_fill: number;
+};
+
+export type TeacherOption = { id: number; name?: string | null; email: string };
 
 export type LmsCatalogItem = {
   id: number;
@@ -192,7 +201,6 @@ export type UserDetailClassAssignment = {
 
 export type UserDetailPayload = {
   user: LmsUser;
-  catalog_permissions?: CatalogPermissions;
   teacher_profile?: TeacherProfile | null;
   classes?: UserDetailClassAssignment[];
   change_requests?: TeacherProfileChangeRequest[];
@@ -318,14 +326,11 @@ export type StudentOverview = {
   };
 };
 
-export type LmsRbacPermission = {
-  id: number;
-  code: string;
-  name: string;
-  group: string;
-  description?: string | null;
-  sort_order: number;
-  is_system: boolean;
+export type LmsRbacPermission = PermissionInfo & {
+  description: string;
+  kind: "view" | "manage" | "extra";
+  /** Granted along with this one. */
+  requires: string | null;
 };
 
 export type LmsRbacRole = {
@@ -334,9 +339,9 @@ export type LmsRbacRole = {
   name: string;
   description?: string | null;
   is_system: boolean;
-  sort_order: number;
-  users_count?: number;
-  permissions?: LmsRbacPermission[];
+  is_admin: boolean;
+  users_count: number;
+  permission_codes: string[];
 };
 
 export type LmsMenuItem = {
